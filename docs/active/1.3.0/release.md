@@ -3,7 +3,7 @@
 ## 版本摘要
 
 - **版本**：1.3.0
-- **状态**：实施中（升级门禁、error-contract-r、data-consistency 与 mimir-runtime-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与远端 CI 验收另计，其余需求未开始）
+- **状态**：实施中（升级门禁、error-contract-r、data-consistency、mimir-runtime-adoption 与 arch-test-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与本批远端 CI 验收另计，release-hardening、docs-consistency 未开始）
 - **目标**：围绕消除技术债提升项目质量（文档、架构、测试、构建脚本、基础能力），以 Mimir Boot 2.4.0 能力替换本地重复实现。
 - **前置条件**：Mimir Boot 2.4.0 已正式发布（2026-11-20 已核实 Release、发布流水线及 Central 主要制品可下载）。本版本所有需求以 2.4.0 正式版能力为准；本项目非容器门禁已验证，完整应用与数据库集成仍待验收。
 - **跨项目协同**：Asgard 前端同步建立 1.3.0，对接本版本的 API 契约；契约规则见 [HTTP API 响应与错误契约](../../design-docs/arch-api-contract.md)。
@@ -18,7 +18,7 @@
 | error-contract-r | [实施计划](error-contract-r/plan.md) | 按 API 契约统一为 Mimir `R`；领域错误码枚举；删除本地 Advice 与 `ErrorResponse`；结构化校验详情；补齐长度校验 | TD-009、TD-010、TD-011 | mimir-upgrade-gates（本地已实现） | 已实现，已本地提交为 56a8716；本地完整门禁通过，运行环境及跨项目证据另计 |
 | data-consistency | [需求约定](data-consistency/spec.md) · [设计](data-consistency/design.md) · [实施计划](data-consistency/plan.md) | V2 迁移（`version`、审计字段改为 Mimir 命名）；乐观锁与影响行数检查；`AuditorProvider` 示例；分页单次查询；真实 MySQL 迁移验收 | TD-005、TD-012 | error-contract-r | 已实现，已本地提交为 7ec180b；本地完整门禁与独立代码审查通过，真实数据库/应用验收待补 |
 | mimir-runtime-adoption | [需求约定](mimir-runtime-adoption/spec.md) · [设计](mimir-runtime-adoption/design.md) · [实施计划](mimir-runtime-adoption/plan.md) | 显式采用 Mimir 控制台日志预设；移除 COLA 组件与扫描；关闭 Bean 覆盖；开发 CORS 使用明确来源并暴露 `X-Trace-Id` | TD-014 | mimir-upgrade-gates、error-contract-r（本地已满足） | 已实现，已本地提交为 5065183；本地完整门禁与独立代码审查通过，真实运行验收待补 |
-| arch-test-adoption | `1.3.0/arch-test-adoption/` | 架构测试改用 `ColaArchRules` 与 Mimir 测试基类；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 未开始 |
+| arch-test-adoption | [实施方案](arch-test-adoption/plan.md) | 架构测试接入 `ColaArchRules` 并保留 Start 保护；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 已实现，随本次提交交付；本地完整门禁与独立代码审查通过，TD-013 已关闭，本批远端 CI 未验证 |
 | release-hardening | `1.3.0/release-hardening/` | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 未开始 |
 | docs-consistency | `1.3.0/docs-consistency/` | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 未开始 |
 
@@ -57,9 +57,9 @@
 
 **arch-test-adoption**
 
-- `ArchitectureTest` 采用 `ColaArchRules.recommended("io.yggdrasil.labs.midgard")`，覆盖 Domain 无框架依赖、Client 层约束、无循环依赖。
+- `ArchitectureTest` 采用 `ColaArchRules.recommended("io.yggdrasil.labs.midgard")`，覆盖 Domain 无框架依赖、Client 层约束、无循环依赖；保留现有五层规则，避免丢失 Start 访问保护。
 - 保留单元测试与 ArchUnit 架构规则；按需复用 Mimir 的纯测试工具，不采用依赖完整 Spring 上下文或外部数据库的测试基类。
-- starter-test 中的 ArchUnit 为 optional，不会传递，`archunit-junit5` 仍以 test 范围显式声明（版本由 BOM 管理）。
+- starter-test 中的 ArchUnit 为 optional，不会传递；2.4.0 BOM 仅管理 `archunit` 核心包，`archunit-junit5` 保留现有 test 范围与显式版本。不强制迁移单元测试基类。
 - 验收：Domain→Client、Domain 使用持久化注解两类最小违规夹具均被拒绝；现有合法代码通过。
 
 **release-hardening**
@@ -166,6 +166,15 @@
 - 四业务模块实际通过既有阈值；Client 无可计量实现，Start Application 被继承规则排除，不记为两者覆盖率达标。Adapter 指令比例变化包含删除本地 CorsConfig 的影响，不将其单独视为新增业务测试覆盖。
 - **依赖/制品/审查**：`./mvnw -o -B -ntp dependency:tree '-Dincludes=com.alibaba.cola:*'` 在全部 reactor 模块成功且无匹配组件（`/tmp/midgard-runtime-cola-tree.log`）。普通/exec JAR 无本地 XML/CorsConfig，exec 无 COLA JAR，保留 spring-aop/tx/jdbc；打包 YAML 与源码一致，container.xml 及其两个 include 资源可从 log starter 解析。独立审查未发现实质缺陷，综合 PASS（4.0/5）；文档链接、锚点及差异检查通过。
 - **待验收**：未启动完整应用或连接专用 MySQL，未核验真实 Bean 冲突、过滤器注册/顺序、冷启动日志/文件输出、真实客户 HTTP 和浏览器读取 X-Trace-Id；远端 CI、Asgard/Bifrost 消费亦未验证。按计划 T4 在获准的目标环境执行，可与 data-consistency 的运行验收共用环境，但分别判断结果。TD-014 保持开放，本批已分阶段本地提交，未推送。
+
+### arch-test-adoption（2026-11-30）
+
+- **实现范围**：`ArchitectureTest` 新增 Mimir 推荐组合，保留原五层、`consideringAllDependencies()` 和 Start 保护；新增 `ArchitectureRulesTest` 与六层测试夹具。直接求值项目实际规则字段，验证合法业务链/启动装配、Domain→Client、Client→App、真实 TableName 注解、Spring 类型、业务层→Start 与循环专属诊断；生产扫描实际包含四业务层且排除测试/夹具。无生产代码、POM、依赖版本或其他项目变更，不迁移测试基类。
+- **环境与 Red/Green**：基线 `af03830`，WSL、Temurin 17.0.21.1、Maven Wrapper 3.9.16、Mimir 2.4.0、ArchUnit 1.5.1。先以旧规则求值 Domain→Client 与真实持久化注解夹具，取得 **2 项预期断言失败、0 errors**；接入后核心集合 4 项通过，完整聚焦集合 **11 项通过**（9 项规则接线回归、2 项生产架构规则）。日志为 `/tmp/midgard-arch-red.log`、`/tmp/midgard-arch-core-green.log`、`/tmp/midgard-arch-focused.log`。
+- **完整本地门禁**：`./mvnw -o -B -ntp -Pprecheck clean verify` 与 `./mvnw -o -B -ntp -Pci clean verify` 均成功，无跳过测试或覆盖率参数。最终干净构建报告为 **18 套、322 项测试，0 失败、0 错误、0 跳过**，保留此前 312 项并增加 10 项；Spotless、Enforcer、覆盖率及 **24 份生产/测试 PMD/CPD XML** 均通过，无违规、重复或处理错误。日志为 `/tmp/midgard-arch-precheck-final.log`、`/tmp/midgard-arch-ci-final.log`。沙箱内首次预检被既有 App Mockito self-attach 初始化限制阻断，随后同一离线命令经沙箱外执行权限复验成功；未改 MockMaker 或添加 javaagent。
+- **覆盖率边界**：Domain 指令/分支 100%/100%，App 98.51%/91.18%，Adapter 91.18%/85.71%，Infrastructure 99.28%/98.39%，四业务模块通过既有阈值；Client 无可计量实现、Start Application 被继承规则排除。本次只补架构防回归，不将这些比例归因于新增业务测试覆盖。
+- **制品与审查**：普通、exec、sources 与 javadoc JAR 均不含新增测试/夹具。独立只读代码审查无实质发现，公共 policy 综合 PASS（4.0/5）；本地文档链接/锚点与差异检查通过。TD-013 的合法代码通过、两类核心违规拒绝及门禁关闭条件已满足，按本地证据关闭。
+- **交付边界**：本批随本次提交交付，未推送，远端 CI 未验证，不复用历史 PR 的成功结果。未启动 Spring 或访问真实数据库/外部服务；其他需求的运行、迁移、浏览器与消费验收保持各自边界，不随本项关闭。
 
 ## 风险与遗留债务
 

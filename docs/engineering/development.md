@@ -55,6 +55,7 @@
 ### 测试范围
 
 - 项目测试仅包含单元测试、MockMvc standalone 测试与 ArchUnit 架构测试。
+- 架构入口为 Start 的 [ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)：Mimir 推荐组合检查业务分层、领域框架隔离和根包直接子包循环，原有五层规则继续保护 Start 访问边界。生产扫描排除测试类；[ArchitectureRulesTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) 按显式类列表导入各层 `archfixture` 测试夹具，验证合法依赖和违规诊断，不把夹具加入生产扫描或制品。
 - 不新增启动 Spring 上下文、连接真实数据库或访问外部 I/O 的集成测试；不要把此类测试改名后并入 Surefire。
 - standalone 与 mock 测试验证其隔离边界内的行为，不能据此声称真实数据库、完整 Spring 装配或外部系统行为已验证。需要这些证据时，作为独立的运行环境验证说明对象与环境，不在项目中新增集成测试。
 - 默认 `test`、`verify`、`precheck` 与 `ci` 生命周期无需 Docker，也不需要 `-DskipITs`。
