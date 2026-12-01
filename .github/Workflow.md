@@ -8,7 +8,7 @@
 
 | 工作流文件 | 触发条件 | 职责 |
 |:---|:---|:---|
-| `ci.yml` | Push 到 `main`/`develop`，PR 到 `main` | **持续集成**：通过 `./mvnw -B -ntp -Pci clean verify` 执行单元测试、架构测试、覆盖率、Spotless、PMD/CPD 与 Enforcer；不运行集成测试且无需 Docker；所有 PR（包括 Dependabot）使用同一门禁。同一 PR 或分支有新运行时取消旧 CI。 |
+| `ci.yml` | Push 到 `main`/`develop`，PR 到 `main` | **持续集成**：通过 `./mvnw -B -ntp -Pci clean verify` 执行单元测试、架构测试、覆盖率、Spotless、PMD/CPD 与 Enforcer；不运行集成测试且无需 Docker；所有 PR（包括 Dependabot）使用同一门禁。同一 PR 或分支有新运行时取消旧 CI。另检查当前文档链接、索引和迁移生成的结构参考。 |
 | `release-please.yml` | Push 到 `main`、从 `main` 手动触发 | **发布提案**：分析 Commit 信息，自动更新 `CHANGELOG.md`、`.release-please-manifest.json` 和 `pom.xml`（release 版本），生成 Pull Request。 |
 | `create-tag.yml` | Release Please 工作流完成后（检测到 Release PR 已合并）、或手动触发 | **版本打标**：从已合并版本 PR 的提交读取版本，使用 `RELEASE_TOKEN` (PAT) 创建并推送 Git Tag（如 `v1.0.0`）。 |
 | `release.yml` | Tag 推送 `v*`、或手动触发（可填版本号、可选跳过 Docker） | **正式发布**：固定候选源码 → 设置正式 revision → 完整质量门禁及打包 → **发布 Docker 镜像 (GHCR)** → 创建 GitHub Release → **按策略推进下个快照版本与latest**。 |

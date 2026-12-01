@@ -23,6 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
+      - name: Check documentation links and indexes
+        run: |
+          python3 scripts/check-docs.py
+          python3 scripts/export-db-schema.py --check
+
       - name: Set up JDK ${{ env.JAVA_VERSION }}
         uses: actions/setup-java@v6.1.0
         with:

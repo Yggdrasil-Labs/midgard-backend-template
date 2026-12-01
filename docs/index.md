@@ -19,6 +19,7 @@
 - [领域现状](DOMAINS.md)：Customer 当前实现与扩展位置。
 - [设计与 RFC](design-docs/index.md)：长期设计及变更依据。
 - [开发指南](engineering/development.md)：任务范围、修改位置、验证和交付纪律。
+- [数据库结构参考](generated/db-schema.md)：当前 Flyway 迁移声明的字段、约束和索引。[重新生成](engineering/development.md#数据库结构参考)。
 
 ## 工作记录与产物
 
