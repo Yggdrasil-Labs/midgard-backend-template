@@ -8,32 +8,30 @@
 - COLA 理念的 DDD 分层架构（adapter → app → domain ← infrastructure）
 - MySQL 8.4 + MyBatis-Plus（`@AutoMybatis` 自动生成 Mapper）
 - MapStruct 对象转换
-- Nacos 服务注册 + OpenFeign/Dubbo 通信
-- Redis 缓存
+- Flyway 迁移、Customer REST API、springdoc OpenAPI 和 Actuator 健康检查
 
 ## 快速开始
 
+准备 Java 17 和可连接的 MySQL，创建本地开发数据库。从仓库根目录把配置示例复制到外部配置目录，再填写本地数据库连接信息。已有本地配置可直接放到同一位置。
+
 ```bash
-# 1. 克隆项目
-git clone <template-repo-url>
+mkdir -p config
+cp -n start/src/main/resources/application-local.yml.example config/application-local.yml
+```
 
-# 2. 配置本地环境
-cp start/src/main/resources/application-local.yml.example start/src/main/resources/application-local.yml
-# 编辑 application-local.yml，填入本地数据库连接信息
+打包并启动服务。Start 模块从 classpath 加载 Flyway 迁移，启动后可访问 `http://localhost:8081/actuator/health` 和 `http://localhost:8081/swagger-ui.html`。
 
-# 3. 启动
-./mvnw spring-boot:run -pl start -am
+```bash
+./mvnw -B -ntp -pl start -am clean package -DskipTests
+java -jar start/target/start-*-exec.jar --spring.config.additional-location=file:./config/
 ```
 
 ## 开发命令
 
 ```bash
-./mvnw -B -ntp test                         # 单元测试与架构测试，无需 Docker
-./mvnw -B -ntp verify                       # 单元测试与架构测试，无需 Docker
-./mvnw -B -ntp -Pprecheck clean verify      # 本地全量质量预检，无需 Docker
-./mvnw -B -ntp -Pci clean verify            # CI 门禁：全量预检并启用 Enforcer，无需 Docker
-./mvnw -B -ntp spring-boot:run -pl start -am # 启动服务
-./mvnw -B -ntp spotless:apply               # 显式格式化源码
+./mvnw -B -ntp test
+./mvnw -B -ntp -Pprecheck clean verify
+./mvnw -B -ntp -Pci clean verify
 ```
 
 环境、命令的实际验证范围和交付纪律见[开发指南](docs/engineering/development.md)。
