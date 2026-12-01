@@ -34,8 +34,7 @@ updated: 2026-11-27
 
 - 表名：`customer`
 - 唯一迁移源：Start 模块的 [V1](../start/src/main/resources/db/migration/V1__create_customer.sql) 与 [V2](../start/src/main/resources/db/migration/V2__customer_audit_and_version.sql)，由应用配置中的 Flyway `classpath:db/migration` 加载；维护方式见[数据库迁移规则](engineering/development.md#数据库迁移)
-- 唯一约束：email（idx_email）
-- 索引：status（idx_status）
+- [数据库结构参考](generated/db-schema.md)列出各字段和索引。
 - 仓储仅将可识别的 idx_email 重复键错误翻译为 21001；插入/更新恰好影响 1 行才成功。更新 0 行后用同事务 FOR UPDATE 当前读区分不存在 20001 和冲突 21002，失败不回填新版本。
 - App 使用同一组 PageRequest 纠正值调用 findPage，再通过 PageResult.map 转为 CO；Infrastructure 一次 selectPage 复用框架分页转换，不另查总数。一次调用仍可能产生 count/records 两条 SQL。
 - 审计采用 Mimir Handler 与 AuditorProvider 示例（system），DO 字段 create_time/create_by 仅插入填充且禁止更新，update_time/update_by 插入与更新填充；审计字段不进入领域或客户视图。

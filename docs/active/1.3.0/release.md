@@ -3,7 +3,7 @@
 ## 版本摘要
 
 - **版本**：1.3.0
-- **状态**：实施中（升级门禁、error-contract-r、data-consistency、mimir-runtime-adoption 与 arch-test-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与本批远端 CI 验收另计，release-hardening 本地实现已完成、待容器及fork验收，docs-consistency 未开始）
+- **状态**：实施中（升级门禁、error-contract-r、data-consistency、mimir-runtime-adoption 与 arch-test-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与本批远端 CI 验收另计，release-hardening 本地实现已完成、待容器及fork验收，docs-consistency 已本地实现）
 - **目标**：围绕消除技术债提升项目质量（文档、架构、测试、构建脚本、基础能力），以 Mimir Boot 2.4.0 能力替换本地重复实现。
 - **前置条件**：Mimir Boot 2.4.0 已正式发布（2026-11-20 已核实 Release、发布流水线及 Central 主要制品可下载）。本版本所有需求以 2.4.0 正式版能力为准；本项目非容器门禁已验证，完整应用与数据库集成仍待验收。
 - **跨项目协同**：Asgard 前端同步建立 1.3.0，对接本版本的 API 契约；契约规则见 [HTTP API 响应与错误契约](../../design-docs/arch-api-contract.md)。
@@ -18,9 +18,9 @@
 | error-contract-r | [实施计划](error-contract-r/plan.md) | 按 API 契约统一为 Mimir `R`；领域错误码枚举；删除本地 Advice 与 `ErrorResponse`；结构化校验详情；补齐长度校验 | TD-009、TD-010、TD-011 | mimir-upgrade-gates（本地已实现） | 已实现，已本地提交为 56a8716；本地完整门禁通过，运行环境及跨项目证据另计 |
 | data-consistency | [需求约定](data-consistency/spec.md) · [设计](data-consistency/design.md) · [实施计划](data-consistency/plan.md) | V2 迁移（`version`、审计字段改为 Mimir 命名）；乐观锁与影响行数检查；`AuditorProvider` 示例；分页单次查询；真实 MySQL 迁移验收 | TD-005、TD-012 | error-contract-r | 已实现，已本地提交为 7ec180b；本地完整门禁与独立代码审查通过，真实数据库/应用验收待补 |
 | mimir-runtime-adoption | [需求约定](mimir-runtime-adoption/spec.md) · [设计](mimir-runtime-adoption/design.md) · [实施计划](mimir-runtime-adoption/plan.md) | 显式采用 Mimir 控制台日志预设；移除 COLA 组件与扫描；关闭 Bean 覆盖；开发 CORS 使用明确来源并暴露 `X-Trace-Id` | TD-014 | mimir-upgrade-gates、error-contract-r（本地已满足） | 已实现，已本地提交为 5065183；本地完整门禁与独立代码审查通过，真实运行验收待补 |
-| arch-test-adoption | [实施方案](arch-test-adoption/plan.md) | 架构测试接入 `ColaArchRules` 并保留 Start 保护；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 已实现，随本次提交交付；本地完整门禁与独立代码审查通过，TD-013 已关闭，本批远端 CI 未验证 |
-| release-hardening | [需求约定](release-hardening/spec.md) · [设计](release-hardening/design.md) · [实施计划](release-hardening/plan.md) | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 本地已实现，单元与静态检查通过；Docker/认证/层与缓存/fork验收待补，TD保持开放，尚未提交 |
-| docs-consistency | `1.3.0/docs-consistency/` | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 未开始 |
+| arch-test-adoption | [实施方案](arch-test-adoption/plan.md) | 架构测试接入 `ColaArchRules` 并保留 Start 保护；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 已实现，已本地提交 04a9492；本地完整门禁与独立代码审查通过，TD-013 已关闭，本批远端 CI 未验证 |
+| release-hardening | [需求约定](release-hardening/spec.md) · [设计](release-hardening/design.md) · [实施计划](release-hardening/plan.md) | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 本地已实现，单元与静态检查通过；Docker/认证/层与缓存/fork验收待补，TD 保持开放，已本地提交 8f4a044 |
+| docs-consistency | [实施计划](docs-consistency/plan.md) | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 已本地完成；文档及离线生成检查通过，CI 配置待远端运行 |
 
 推荐顺序：mimir-upgrade-gates → error-contract-r → data-consistency；mimir-runtime-adoption、arch-test-adoption 在升级后并行（前者的 COLA 依赖清理放在 error-contract-r 之后）；release-hardening 可随时插入；docs-consistency 收尾。
 
@@ -71,7 +71,7 @@
 **docs-consistency**
 
 - CI 增加 Markdown 链接与索引检查，失效链接使检查失败。
-- 增加数据库结构文档生成方式：在专用临时 MySQL 实例执行迁移后，从 `information_schema` 导出到 `docs/generated/db-schema.md`，记录生成命令；该生成流程不依赖项目集成测试或 Testcontainers。
+- 按版本顺序从 Start 模块的 Flyway SQL 离线生成 [数据库结构参考](../../generated/db-schema.md)。CI 检查生成内容的一致性，生成和验证均无需 MySQL 或 Testcontainers。
 - 技术债清单：关闭本版本满足关闭条件的条目，核对已登记的 TD-014（运行时配置与组件）及登记 TD-015（CO/Cmd/Qry 是否迁入 client 模块）。
 
 ## 独立交付
@@ -187,7 +187,14 @@
 - **最终文件范围**：按用户2026-12-01要求删除本次新增的4个测试文件，只保留正式使用的maven_settings.py、release_policy.py及release.sh；使用指南已移除测试入口。上述59项是删除前的验证记录，不是当前仓库仍可运行的测试套件，正式脚本内容未因清理改变。
 - **CI 优化复验**：同一 PR 或分支取消过期普通 CI。发布候选先设置正式 revision，再执行完整 Maven 门禁；兼容版本见[工作流说明](../../../.github/Workflow.md)。本次在临时 1.3.0 候选副本执行离线 `-Pci clean verify`，322 项测试全部通过，生成 `start-1.3.0-exec.jar`。报告路径匹配 18 份 Surefire、5 份 JaCoCo、24 份 PMD/CPD XML。已核对失败传播和 7 天留存配置，远端上传与调度待验收。
 - **故障恢复**：Release Please 支持在 main 手工重跑。补 Tag 使用已合并发布 PR 的编号和提交，已有同提交 Tag 时输出同版本 Release 的恢复命令。恢复共享状态前核对 GHCR 版本镜像 digest。操作步骤见[故障恢复](../../../.github/Workflow.md#4-处理发布故障)。
-- **验收未完成**：WSL Docker Desktop shim仍提示当前发行版未启用Docker，未启动/修改环境；未执行真实构建、依赖认证、日志/层/config/provenance/导出缓存/repository mount/runner cache标记检查，也未执行fork发布、并发、tag漂移或恢复演练。本批未提交/推送、未触发远端CI或发布，TD-007/008保持开放。T5须在可用专用环境及明确fork/发布操作授权下执行；本地进程替身不作为真实远端证据。
+- **验收未完成**：WSL Docker Desktop shim仍提示当前发行版未启用Docker，未启动/修改环境；未执行真实构建、依赖认证、日志/层/config/provenance/导出缓存/repository mount/runner cache标记检查，也未执行fork发布、并发、tag漂移或恢复演练。本批已本地提交 8f4a044，远端 CI 与发布演练待验收，TD-007/008 保持开放。T5须在可用专用环境及明确fork/发布操作授权下执行；本地进程替身不作为真实远端证据。
+
+### docs-consistency（2026-12-01）
+
+- 修正 README 中尚未接入的中间件、启动命令及分层说明，核对实际提交与遗留技术债。前后端共享规则仍以 [HTTP 契约](../../design-docs/arch-api-contract.md) 为准。
+- CI 接入当前本仓 Markdown 链接、片段与索引检查。使用本地同级 Asgard 检出额外核对跨仓引用；临时负例覆盖断链、片段和需求登记遗漏。远端 CI 尚未执行。
+- 快速开始从外部 `config/` 加载本地配置，Start 资源打包同时排除旧位置的 `application-local.yml`。在临时副本使用无敏感信息的配置执行离线 Maven 打包，薄 JAR、exec、sources 和 javadoc JAR 均未包含该文件，exec JAR 保留配置示例。
+- 数据库结构从 Start 的 V1/V2 SQL 离线生成，包含 10 个字段及 3 项主键/索引。日常文档校验无需 MySQL、Docker 或 Testcontainers。TD-001/002 按文档范围关闭，TD-014 保留运行验收，TD-015 登记为待评估。
 
 ## 风险与遗留债务
 

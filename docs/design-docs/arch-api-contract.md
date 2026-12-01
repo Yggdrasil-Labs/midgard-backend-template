@@ -1,18 +1,20 @@
 ---
 id: design-api-contract
-status: draft
+status: verified
 owner: ""
 tags: [api, contract, mimir, error-code]
 created: 2026-11-11
-updated: 2026-11-21
-verified: null
+updated: 2026-12-01
+verified: 2026-12-01
 ---
 
 # HTTP API 响应与错误契约
 
 ## 技术问题与约束
 
-当前 Midgard 同时存在三种响应形态，Asgard 只能正确消费其中一种（见技术债 TD-009、TD-011）：
+1.3.0 的 Customer HTTP 接口统一返回 Mimir `R`，Asgard 按 `code` 判定业务结果。这里的 verified 覆盖 Controller 源码、standalone 响应和前端样例消费；完整应用的异常处理器装配及真实 HTTP 联调仍待验收。
+
+迁移前，Midgard 有以下三种响应形态，当时的 Asgard 只能正确消费其中一种（TD-009、TD-011）。
 
 | 来源 | 形态 | 位置 |
 | --- | --- | --- |
@@ -20,7 +22,7 @@ verified: null
 | 本地异常处理 | `ErrorResponse{code,message,timestamp,path}` | `GlobalExceptionHandler`、`ErrorResponse` |
 | Mimir 异常处理 | `R{code,message,data,timestamp,traceId}` | `mimir-boot-starter-exception` 的 `MimirExceptionHandler` |
 
-两个 Advice 均处于最低优先级，实际匹配顺序未定义；Mimir Handler 不识别 COLA `BizException`。Asgard 拦截器读取 `errCode/errMessage`，后端错误格式进入非 2xx 分支后业务码丢失。
+迁移前两个 Advice 均处于最低优先级，实际匹配顺序未核实。旧版 Asgard 拦截器读取 `errCode/errMessage`，后端错误格式进入非 2xx 分支后业务码丢失。
 
 约束：
 
