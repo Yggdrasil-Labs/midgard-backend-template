@@ -1,5 +1,5 @@
 ---
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Tech Debt Tracker
@@ -24,7 +24,7 @@ updated: 2026-11-30
 | ID | 优先级 | 状态 | 主题 | 处理边界 |
 | --- | --- | --- | --- | --- |
 | TD-006 | P1 | 开放（本地验证通过，待 CI 验收） | 质量门禁入口与签名职责混杂 | 后端构建 / Mimir Parent |
-| TD-007 | P1 | 开放 | 构建凭据写入 builder 层及缓存风险 | Dockerfile / build.sh / Release |
+| TD-007 | P1 | 开放 | 构建凭据写入 builder 层及缓存风险 | Dockerfile / Release |
 | TD-008 | P1 | 开放 | 旧版本重发可能倒退 main 版本及 latest 镜像 | Release |
 | TD-005 | P1 | 开放 | 并发更新可能假成功或覆盖其他修改 | App / Repository / 数据库 |
 | TD-009 | P1 | 开放（后端已实现，待跨项目验收） | 前后端错误响应契约不一致 | Midgard / Asgard 协同 |
@@ -53,11 +53,13 @@ updated: 2026-11-30
 
 ### TD-007：构建凭据写入 builder 层及缓存风险
 
-**证据与影响**：[Dockerfile](../../Dockerfile) 通过 `ARG GITHUB_TOKEN` 将认证信息写入普通构建层的 `/root/.m2/settings.xml`；[build.sh](../../build.sh) 与 [Release](../../.github/workflows/release.yml) 均沿用 build arg，Release 还导出 `cache-to: type=gha,mode=max`。认证材料可能随 builder 层和缓存留存。
+**历史证据与影响**：加固前的 Dockerfile 通过 `ARG GITHUB_TOKEN` 将认证信息写入普通构建层的 `/root/.m2/settings.xml`；当时的本地构建脚本与 Release 均沿用 build arg，Release 还导出 `cache-to: type=gha,mode=max`。认证材料可能随 builder 层和缓存留存。
 
-**下一步与关闭条件**：用 BuildKit secret mount 临时提供 Maven 认证配置，同步调整脚本和工作流。用专用测试标记验证日志、构建层、导出缓存及最终镜像均不包含标记，且依赖解析成功。
+**下一步与关闭条件**：本地构建与 Release 已改用 BuildKit secret mount。用专用测试标记验证日志、构建层、导出缓存及最终镜像均不包含标记，且依赖解析成功。
 
 **证据边界**：本轮仅核对源码，未证实实际泄露；最终运行阶段只复制 JAR，不能推断最终运行镜像必然包含 Token。
+
+**实施归属**：[1.3.0 release-hardening](1.3.0/release-hardening/plan.md) 已完成本地 Maven settings secret、上下文与缓存隔离及脚本回归；真实认证/层与缓存标记验收未执行，本条保持开放，实际交付统一见[版本记录](1.3.0/release.md)。
 
 ### TD-008：旧版本重发可能倒退 main 版本及 latest 镜像
 
@@ -66,6 +68,8 @@ updated: 2026-11-30
 例如 main 已为 `1.4.0-SNAPSHOT`，重发 `1.2.0` 会尝试写入 `1.2.1-SNAPSHOT`，并可能将 `latest` 指向旧镜像。实际执行还受权限及分支保护影响，本轮未触发发布。
 
 **下一步与关闭条件**：隔离旧版重发与当前版本推进，对 main 及 latest 增加版本单调性、条件更新和并发协调。验证最新发布、旧 tag 重发、重复执行及并行发布；旧版重发不改 main/latest，重复执行不产生多余版本提交。
+
+**实施归属**：[1.3.0 release-hardening](1.3.0/release-hardening/plan.md) 已完成本地正式版本校验、跨版本串行、幂等恢复与安全共享状态推进；历史 tag 从升级后的 main 手动入口重发。纯策略与CLI进程替身通过，真实fork发布演练未执行，本条保持开放，实际结果见[版本记录](1.3.0/release.md#release-hardening2026-12-01)。
 
 ### TD-005：并发更新可能假成功或覆盖其他修改
 

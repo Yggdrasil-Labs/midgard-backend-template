@@ -8,84 +8,7 @@
 # -------------------- 构建阶段 --------------------
 FROM maven:3.9-eclipse-temurin-17 AS builder
 
-# GitHub Packages 认证
-ARG GITHUB_ACTOR
-ARG GITHUB_TOKEN
-
-# 代理设置（本地构建时传入，CI/CD 不需要）
-ARG HTTP_PROXY
-ARG HTTPS_PROXY
-ENV http_proxy=$HTTP_PROXY
-ENV https_proxy=$HTTPS_PROXY
-
 WORKDIR /build
-
-# 创建 Maven settings.xml（包含代理配置）
-RUN mkdir -p /root/.m2 && \
-    if [ -n "$HTTP_PROXY" ]; then \
-        PROXY_HOST=$(echo $HTTP_PROXY | sed -e 's|http://||' -e 's|https://||' | cut -d: -f1); \
-        PROXY_PORT=$(echo $HTTP_PROXY | sed -e 's|http://||' -e 's|https://||' | cut -d: -f2); \
-        printf '%s\n' \
-        '<?xml version="1.0" encoding="UTF-8"?>' \
-        '<settings>' \
-        '  <proxies>' \
-        '    <proxy>' \
-        '      <id>docker-proxy</id>' \
-        '      <active>true</active>' \
-        "      <protocol>http</protocol>" \
-        "      <host>${PROXY_HOST}</host>" \
-        "      <port>${PROXY_PORT}</port>" \
-        '    </proxy>' \
-        '  </proxies>' \
-        '  <servers>' \
-        '    <server>' \
-        '      <id>github</id>' \
-        "      <username>${GITHUB_ACTOR}</username>" \
-        "      <password>${GITHUB_TOKEN}</password>" \
-        '    </server>' \
-        '  </servers>' \
-        '  <profiles>' \
-        '    <profile>' \
-        '      <id>github</id>' \
-        '      <repositories>' \
-        '        <repository>' \
-        '          <id>github</id>' \
-        '          <url>https://maven.pkg.github.com/Yggdrasil-Labs/mimir-boot</url>' \
-        '        </repository>' \
-        '      </repositories>' \
-        '    </profile>' \
-        '  </profiles>' \
-        '  <activeProfiles>' \
-        '    <activeProfile>github</activeProfile>' \
-        '  </activeProfiles>' \
-        '</settings>' > /root/.m2/settings.xml; \
-    else \
-        printf '%s\n' \
-        '<?xml version="1.0" encoding="UTF-8"?>' \
-        '<settings>' \
-        '  <servers>' \
-        '    <server>' \
-        '      <id>github</id>' \
-        "      <username>${GITHUB_ACTOR}</username>" \
-        "      <password>${GITHUB_TOKEN}</password>" \
-        '    </server>' \
-        '  </servers>' \
-        '  <profiles>' \
-        '    <profile>' \
-        '      <id>github</id>' \
-        '      <repositories>' \
-        '        <repository>' \
-        '          <id>github</id>' \
-        '          <url>https://maven.pkg.github.com/Yggdrasil-Labs/mimir-boot</url>' \
-        '        </repository>' \
-        '      </repositories>' \
-        '    </profile>' \
-        '  </profiles>' \
-        '  <activeProfiles>' \
-        '    <activeProfile>github</activeProfile>' \
-        '  </activeProfiles>' \
-        '</settings>' > /root/.m2/settings.xml; \
-    fi
 
 # 复制 pom 文件（利用 Docker 缓存层）
 COPY pom.xml .
@@ -97,22 +20,22 @@ COPY domain/pom.xml domain/
 COPY infrastructure/pom.xml infrastructure/
 
 # 下载依赖（使用 BuildKit 缓存挂载，加速后续构建）
-RUN --mount=type=cache,target=/root/.m2/repository \
-    echo "HTTP_PROXY=$HTTP_PROXY" && \
-    echo "HTTPS_PROXY=$HTTPS_PROXY" && \
-    cat /root/.m2/settings.xml | grep -A 5 "proxies" || echo "No proxy in settings.xml" && \
-    mvn dependency:go-offline -B -DskipTests
+RUN --mount=type=secret,id=maven_settings,required=true \
+    --mount=type=cache,id=midgard-maven-secret-v1,target=/root/.m2/repository \
+    mvn -s /run/secrets/maven_settings dependency:go-offline -B -DskipTests
 
 # 复制源代码
 COPY . .
 
 # 先修复代码格式（解决 Windows CRLF 换行符问题）
-RUN --mount=type=cache,target=/root/.m2/repository \
-    mvn spotless:apply -B
+RUN --mount=type=secret,id=maven_settings,required=true \
+    --mount=type=cache,id=midgard-maven-secret-v1,target=/root/.m2/repository \
+    mvn -s /run/secrets/maven_settings spotless:apply -B
 
 # 构建项目（使用缓存挂载）
-RUN --mount=type=cache,target=/root/.m2/repository \
-    mvn clean package -DskipTests -Pci
+RUN --mount=type=secret,id=maven_settings,required=true \
+    --mount=type=cache,id=midgard-maven-secret-v1,target=/root/.m2/repository \
+    mvn -s /run/secrets/maven_settings clean package -DskipTests -Pci
 
 # -------------------- 运行阶段 --------------------
 FROM eclipse-temurin:17-jre

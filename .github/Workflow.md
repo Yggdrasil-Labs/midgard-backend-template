@@ -8,10 +8,10 @@
 
 | 工作流文件 | 触发条件 | 职责 |
 |:---|:---|:---|
-| `ci.yml` | Push 到 `main`/`develop`，PR 到 `main` | **持续集成**：通过 `./mvnw -B -ntp -Pci clean verify` 执行单元测试、架构测试、覆盖率、Spotless、PMD/CPD 与 Enforcer；不运行集成测试且无需 Docker；所有 PR（包括 Dependabot）使用同一门禁。 |
-| `release-please.yml` | Push 到 `main`、PR 事件（更新 Release PR）、手动触发 | **发布提案**：分析 Commit 信息，自动更新 `CHANGELOG.md`、`.release-please-manifest.json` 和 `pom.xml`（release 版本），生成 Pull Request。 |
-| `create-tag.yml` | Release Please 工作流完成后（检测到 Release PR 已合并）、或手动触发 | **版本打标**：从 manifest/CHANGELOG/pom 提取版本号，使用 `RELEASE_TOKEN` (PAT) 创建并推送 Git Tag（如 `v1.0.0`）。 |
-| `release.yml` | Tag 推送 `v*`、或手动触发（可填版本号、可选跳过 Docker） | **正式发布**：构建校验 → 更新 POM/Flatten → 打包 Jar → **发布 Docker 镜像 (GHCR)** → 创建 GitHub Release → **自动升级下个快照版本**。 |
+| `ci.yml` | Push 到 `main`/`develop`，PR 到 `main` | **持续集成**：通过 `./mvnw -B -ntp -Pci clean verify` 执行单元测试、架构测试、覆盖率、Spotless、PMD/CPD 与 Enforcer；不运行集成测试且无需 Docker；所有 PR（包括 Dependabot）使用同一门禁。同一 PR 或分支有新运行时取消旧 CI。 |
+| `release-please.yml` | Push 到 `main`、从 `main` 手动触发 | **发布提案**：分析 Commit 信息，自动更新 `CHANGELOG.md`、`.release-please-manifest.json` 和 `pom.xml`（release 版本），生成 Pull Request。 |
+| `create-tag.yml` | Release Please 工作流完成后（检测到 Release PR 已合并）、或手动触发 | **版本打标**：从已合并版本 PR 的提交读取版本，使用 `RELEASE_TOKEN` (PAT) 创建并推送 Git Tag（如 `v1.0.0`）。 |
+| `release.yml` | Tag 推送 `v*`、或手动触发（可填版本号、可选跳过 Docker） | **正式发布**：固定候选源码 → 设置正式 revision → 完整质量门禁及打包 → **发布 Docker 镜像 (GHCR)** → 创建 GitHub Release → **按策略推进下个快照版本与latest**。 |
 | `sync-labels.yml` | 手动触发 | **标签同步**：调用组织级可复用工作流，同步 GitHub Issue/PR 的标签配置。 |
 
 ## 🧩 自动化发布闭环逻辑
@@ -41,10 +41,9 @@ flowchart TD
     Tag -->|Trigger| Rel["🚀 Release Workflow"]
     
     subgraph ReleaseSteps ["Release Workflow 内部步骤"]
-        Verify["构建校验"] --> Flatten["更新 POM / Flatten<br/>解析变量"]
-        Flatten --> Build["打包 Jar"]
+        Verify["固定候选源码及版本"] --> Build["Maven 门禁及打包"]
         Build --> Docker["发布 Docker 镜像<br/>(GHCR)"]
-        Docker --> GHRel["创建 GitHub Release<br/>上传构建产物"]
+        Docker --> GHRel["创建 GitHub Release<br/>版本说明"]
         GHRel --> Bump["计算下个版本<br/>1.0.1-SNAPSHOT"]
     end
     
@@ -71,14 +70,26 @@ flowchart TD
         *   更新后的 `.github/.release-please-manifest.json`
         *   **更新后的 `pom.xml`（从 SNAPSHOT 改为正式版）**
 3.  **合并发布**：维护者 Review 并合并 Release PR。
-4.  **自动打标**：`create-tag` 在 Release Please 工作流完成后运行，若检测到本次为 Release PR 合并，则从 `.release-please-manifest.json`（优先）、`CHANGELOG.md` 或 `pom.xml` 提取版本号，使用 `RELEASE_TOKEN` (PAT) 创建并推送 Git Tag。支持 `workflow_dispatch` 手动重试。
+4.  **自动打标**：`create-tag` 在 Release Please 工作流完成后运行，若检测到本次为 Release PR 合并，则从该 PR 对应的合并提交读取版本，使用 `RELEASE_TOKEN` (PAT) 创建并推送 Git Tag。手工补 Tag 时填写已合并的版本 PR 编号。
     *   *注意：必须使用 PAT 推送 Tag 才能触发后续的 Release 工作流。*
 5.  **构建与发布**：`release` 工作流被 Tag 触发（或手动触发并指定版本号）：
-    *   构建校验（格式检查、编译）。
-    *   将 `pom.xml` 中的 `${revision}` 替换为实际版本号，使用 `flatten-maven-plugin` 生成解析后的 POM。
+    *   先设置正式 revision，再运行 `-Pci clean verify`，由 Maven 生命周期执行 Flatten、测试和质量检查。手工恢复 v1.0.0、v1.1.0、v1.2.0 时，只有 Tag 与工作流记录的原始提交匹配才执行旧版 Spotless 和打包检查。所有候选都须生成唯一的 `start-*-exec.jar`，并在清单主段声明 `Main-Class`，包括勾选 `skip_docker` 的运行。
+    *   普通 CI 与发布构建都上传本轮已生成的 Surefire、JaCoCo 和 PMD/CPD XML，保留 7 天。
     *   打包 Jar，并**构建并推送 Docker 镜像到 GitHub Container Registry (GHCR)**。
-    *   创建 GitHub Release 并上传构建产物。
-6.  **迭代闭环**：`release` 工作流最后会自动计算下一个 SNAPSHOT 版本（如 `1.0.1-SNAPSHOT`），并直接 Push 到 `main` 分支，为下一轮开发做好准备。
+    *   创建或更新 GitHub Release 的版本说明与元信息。
+6.  **迭代闭环**：版本产物成功后重读 main 与两个 latest，仅按单调策略推进下一 SNAPSHOT（如 `1.0.1-SNAPSHOT`），正常快进推送 main 后再促进 latest；旧版重发不覆盖共享状态，重复执行不新增相同版本提交。
+
+## 发布加固的执行边界
+
+- 所有采用新入口的 Release 共用 `release-shared-state` 并发组，`queue: max` 串行等待，`cancel-in-progress: false`。队列不保证按版本排序，每次实际运行都重读共享状态。
+- prepare将正式版本、tag源码SHA和发布控制SHA分别固定。Tag push 首次解析即核对事件提交，排队期间 Tag 改指其他提交会停止发布。手动调用只允许从已升级main执行，控制脚本/Dockerfile/忽略规则来自control SHA，源码来自tag SHA；旧run重跑不会追溯升级旧workflow。缺tag、非main祖先、tag移动或不兼容的历史产物接口明确失败，不回退HEAD、不暗改历史源码。
+- 各runner job独立生成0700临时目录/0600 Maven settings，全部Maven命令显式`-s`，结束清理。Docker三次Maven RUN逐一挂载required secret；repository cache id与GHA层缓存scope均切到新名字，不声称已有旧缓存已清理。
+- 镜像先只发布版本tag。Release创建/更新先保留现有Latest身份，随后在允许推进时按本次镜像digest促进Docker latest及GitHub Latest；main与任一latest已有更高版本均阻止旧版覆盖。main恰为本次下一patch SNAPSHOT可幂等补齐失败阶段。
+- `skip_docker=true`可完成版本Release和安全main推进，但不读写Docker latest、不新增GitHub Latest促进；若目标Release原本是Latest则保留身份。
+- main回写只改根revision并正常push，非快进或权限错误即停止，不自动rebase/pull/force。Registry只有明确manifest不存在才视为absent；其他读取/解析错误失败，不能把网络或403当空状态。
+- main、镜像Registry、GitHub Release没有跨服务事务。失败或取消后可能存在部分完成产物，再次执行按同一版本恢复；外部不遵守并发组的写入不享受原子保护。每个写阶段前复核tag与状态，已在途推送无法保证撤销。
+
+最终仅保留构建与发布实际调用的脚本；本次验证用测试文件已按用户要求清理。Docker镜像层/导出缓存/cache mount、真实GitHub Packages认证、fork发布/乱序竞争须另外取得专用环境证据。当前能力与剩余验收见[版本记录](../docs/active/1.3.0/release.md)，详细契约见[发布加固设计](../docs/active/1.3.0/release-hardening/design.md)。
 
 ## ✅ 最佳实践
 
@@ -115,15 +126,20 @@ flowchart TD
 `release-please` 通过 XPath `//*[local-name()='project']/*[local-name()='properties']/*[local-name()='revision']` 自动更新版本号。
 
 *   **开发期**：`revision` 保持为 `x.y.z-SNAPSHOT`。
-*   **发布期**：CI 脚本会动态将其修改为 `x.y.z` 并执行 `flatten:flatten`，确保发布到仓库的 POM 文件中不包含动态变量。
+*   **发布期**：CI 脚本会动态将其修改为 `x.y.z` 并通过构建生命周期执行 Flatten，确保发布到仓库的 POM 文件中不包含动态变量。
 
 ### 4. 处理发布故障
 
-如果 `create-tag` 成功但 `release` 工作流失败（例如 Maven 构建错误）：
+先在仓库的 Actions 页核对失败的 job、版本 PR 编号、Tag 和已完成的写入。以下示例从仓库目录执行，将 `81`、`1.3.0`、`123456789` 分别换为实际 PR 编号、版本和运行 ID。
 
-1.  在本地修复构建问题并推送。
-2.  **手动删除** 远程和本地的 Git Tag（如 `v1.0.0`）。
-3.  Release Please 会在下一次运行时重新发现该版本未发布，保持 PR 开启或重新创建。
-4.  或者，手动修正代码后，手动打 Tag 推送来重新触发发布流程。
+| 现场状态 | 恢复方式 |
+| --- | --- |
+| 应生成的版本 PR 没出现，或 Release Please 报错 | 查看失败步骤，修正配置或权限后运行 `gh workflow run release-please.yml --ref main`。确认版本 PR 内容后由维护者合并。 |
+| 版本 PR 已合并，Tag 缺失 | 配好具有本仓库内容写权限的 `RELEASE_TOKEN`，执行 `gh workflow run create-tag.yml --ref main -f release_pr=81`。输入原发布 PR，即使 main 已有新提交也使用原合并提交。 |
+| Tag 已存在，Release 没启动 | 将远端 Tag 剥离后的提交与该版本 PR 的合并 SHA 核对。相符时执行 `gh workflow run release.yml --ref main -f version=1.3.0`。同名异提交需维护者核查来源，保留原 Tag 和已发布制品。 |
+| 运行途中发生临时网络、认证或服务故障 | 用 `gh run view 123456789 --log-failed` 定位 job，恢复依赖或权限后用 `gh run rerun 123456789 --failed` 重试失败的 job 及其依赖方。超过可重跑期限或运行已取消时，从 main 为原版本发起新 Release。 |
+| 版本镜像已推送，GitHub Release 或 main/latest 更新失败 | 优先在原运行重试失败 job，复用成功的版本镜像 digest。若 main 已推进到下一 patch 的 SNAPSHOT，重试会复核状态并补齐 latest。遇到版本镜像 digest 改变，先核对同版本最近一次发布记录；从已推送当前 digest 的那次运行恢复。 |
+| 故障在发布工作流或控制脚本 | 修复合入 main 后，从 main 为原版本发起新 Release。新运行会重新验证 Tag 源码，默认重新构建并推送版本镜像，digest 可能改变。保留前一次运行的版本、源码 SHA 和 digest 以便比对。 |
+| 故障在 Tag 内的应用代码、POM 或构建产物 | 在新提交修复，用新的版本 PR 和 Tag 发布；原 Tag 始终指向原候选。 |
 
-`release` 工作流支持 **手动触发**（Actions → Release → Run workflow）：可填写版本号（如 `1.2.3`），将按该版本的 Tag 代码执行；可选「跳过发布 Docker 镜像」。
+`skip_docker=true` 用于有意仅处理版本 Release 和 main 的场景。恢复 Docker 镜像或任一 latest 时使用默认值 `false`。各阶段的关闭条件见上文「发布加固的执行边界」。

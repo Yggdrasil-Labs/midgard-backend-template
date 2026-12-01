@@ -93,6 +93,16 @@ io.yggdrasil.labs.midgard → io.your.company.yourservice
 pom.xml: midgard-backend-template → your-service-name
 ```
 
+## 容器构建
+
+在仓库根目录运行以下命令。将 `../settings.xml` 替换为构建上下文之外的 Maven 配置文件路径，按需在该文件中配置仓库认证和代理。Docker BuildKit 通过 `maven_settings` secret 将文件挂载到构建阶段。
+
+```sh
+docker build --secret "id=maven_settings,src=../settings.xml" -t my-service:local .
+```
+
+历史版本重发须从已升级的 main 手动调用 Release，发布中断后的操作见[故障恢复](.github/Workflow.md#4-处理发布故障)。本地单测不证明镜像层/缓存无泄漏或远端发布成功；这些需专用Docker环境与获准的fork演练。
+
 ## 提交规范
 
 Conventional Commits：`<type>(<scope>): <中文描述>`
