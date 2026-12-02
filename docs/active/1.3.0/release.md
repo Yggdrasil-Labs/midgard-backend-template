@@ -189,6 +189,13 @@
 - **故障恢复**：Release Please 支持在 main 手工重跑。补 Tag 使用已合并发布 PR 的编号和提交，已有同提交 Tag 时输出同版本 Release 的恢复命令。恢复共享状态前核对 GHCR 版本镜像 digest。操作步骤见[故障恢复](../../../.github/Workflow.md#4-处理发布故障)。
 - **验收未完成**：WSL Docker Desktop shim仍提示当前发行版未启用Docker，未启动/修改环境；未执行真实构建、依赖认证、日志/层/config/provenance/导出缓存/repository mount/runner cache标记检查，也未执行fork发布、并发、tag漂移或恢复演练。本批已本地提交 8f4a044，远端 CI 与发布演练待验收，TD-007/008 保持开放。T5须在可用专用环境及明确fork/发布操作授权下执行；本地进程替身不作为真实远端证据。
 
+### Release CodeQL 修复（2026-12-02）
+
+- **范围**：修复PR #109发布工作流中的候选检出/执行边界及Docker action浮动版本。宿主只运行固定控制代码；候选源码由固定SHA归档为数据，Maven在无宿主Git/home/Docker socket、Actions令牌或共享Maven缓存的独立容器内运行，仅挂载依赖读取settings。构建门禁和三个原始提交的历史恢复例外保持原策略。
+- **产物边界**：宿主拒绝归档及JAR/XML路径中的链接、越界和特殊文件；检查唯一exec JAR的Main-Class，以同次artifact ID和SHA-256固定。发布job用可信Dockerfile的release阶段复制该JAR，保持原运行用户/启动参数和amd64、arm64平台，不重复运行候选Maven或提供写权限Maven凭据。默认本地多阶段构建入口保持原流程；运行镜像cache scope切到release-runtime-v2，未清理旧cache。
+- **本地验证**：WSL、系统Python 3.12/PyYAML 6.0.1；临时回归20项通过（`/tmp/midgard-release-security-tests.log`），覆盖文件/报告链接拒绝、JAR清单与摘要、Docker参数/环境/清理、正常及历史门禁、失败传播、权限与同次产物传递，并以当前及三个历史tag实际Git归档验证源码兼容、历史CHANGELOG按固定blob读取。YAML、全部12段内嵌Shell及发布Shell语法、Python AST、文档链接和差异检查通过；四个Docker action六处引用固定官方发布对应完整SHA，新增download-artifact也固定官方SHA。
+- **未覆盖**：Docker Desktop当前未对该WSL启用，未更改环境；临时Docker替身只验证调用和门禁，不证明真实容器隔离/清理、依赖认证、BuildKit阶段裁剪、层/缓存或远端发布成功。actionlint/CodeQL本地未提供，远端CodeQL/CI及fork恢复演练仍待验证。未提交、推送或触发任何远端写入；TD-007/008验收范围继续开放。
+
 ### docs-consistency（2026-12-01）
 
 - 修正 README 中尚未接入的中间件、启动命令及分层说明，核对实际提交与遗留技术债。前后端共享规则仍以 [HTTP 契约](../../design-docs/arch-api-contract.md) 为准。

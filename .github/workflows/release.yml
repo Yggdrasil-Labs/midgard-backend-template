@@ -67,29 +67,28 @@ jobs:
     permissions:
       contents: read
       packages: read
+    outputs:
+      artifact_id: ${{ steps.jar_upload.outputs.artifact-id }}
+      jar_sha256: ${{ steps.jar.outputs.sha256 }}
     steps:
       - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.control_sha }}
+          ref: ${{ github.workflow_sha }}
           path: control
-          persist-credentials: false
-      - name: Checkout fixed release source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: source
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Java
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
-        with:
-          java-version: '17'
-          distribution: temurin
-          settings-path: ${{ runner.temp }}/midgard-java-settings
-          cache: maven
-          cache-dependency-path: source/**/pom.xml
-      - name: Prepare temporary Maven settings
+      - name: Export fixed source as data
+        env:
+          CONTROL_SHA: ${{ needs.prepare.outputs.control_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git -C control rev-parse HEAD)" = "$CONTROL_SHA" ]
+          bash control/.github/scripts/release.sh export-source --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA" --output source
+      - name: Prepare temporary read-only Maven credentials
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,7 +97,7 @@ jobs:
           SETTINGS_DIR=$(mktemp -d "$RUNNER_TEMP/midgard-maven.XXXXXX")
           echo "MAVEN_SETTINGS_DIR=$SETTINGS_DIR" >> "$GITHUB_ENV"
           python3 control/.github/scripts/maven_settings.py --output "$SETTINGS_DIR/settings.xml"
-      - name: Verify release candidate at its final revision
+      - name: Verify release candidate inside isolated container
         env:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
@@ -106,47 +105,30 @@ jobs:
         run: |
           set -euo pipefail
           bash control/.github/scripts/release.sh set-revision --repo source --version "$RELEASE_VERSION"
-          cd source
-          chmod +x ./mvnw
-          maven=(./mvnw -s "$MAVEN_SETTINGS_DIR/settings.xml" -B -ntp -U "-Drevision=$RELEASE_VERSION")
-          # 仅手工恢复迁移前已发布的三个版本时使用旧打包门禁。
-          case "$EVENT_NAME:$RELEASE_VERSION:$SOURCE_SHA" in
-            workflow_dispatch:1.0.0:357149a4f464386861dd0d23cc96c57fce7465af|\
-            workflow_dispatch:1.1.0:4627defed58b983771106101ed8da56dfc755f91|\
-            workflow_dispatch:1.2.0:7492f84070047084b7cecd63485d1ec3c05f9506)
-              "${maven[@]}" spotless:check clean flatten:flatten package -DskipTests
-              ;;
-            *)
-              "${maven[@]}" -Pci clean verify
-              ;;
-          esac
-      - name: Verify executable JAR
-        working-directory: source
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          jars=(start/target/start-*-exec.jar)
-          if (( ${#jars[@]} != 1 )); then
-            echo '发布需要唯一的 start/target/start-*-exec.jar。' >&2
-            exit 1
-          fi
-          if ! unzip -p "${jars[0]}" META-INF/MANIFEST.MF | awk '
-            { sub(/\r$/, "") }
-            /^$/ { main_section_ended = 1 }
-            !main_section_ended && /^Main-Class: [^[:space:]]/ { found = 1 }
-            END { exit !found }
-          '; then
-            echo '发布 JAR 缺少可读的清单或 Main-Class 入口。' >&2
-            exit 1
-          fi
+          bash control/.github/scripts/release-build.sh source "$MAVEN_SETTINGS_DIR/settings.xml"
       - name: Remove temporary Maven credentials
         if: ${{ always() }}
         run: |
           if [ -n "${MAVEN_SETTINGS_DIR:-}" ]; then
             rm -rf -- "$MAVEN_SETTINGS_DIR"
           fi
-          rm -rf -- "$RUNNER_TEMP/midgard-java-settings"
-
+      - name: Collect and verify executable JAR
+        id: jar
+        run: |
+          set -euo pipefail
+          SHA256=$(python3 control/.github/scripts/release_files.py collect source release-output)
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+      - name: Upload verified executable JAR
+        id: jar_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-jar-${{ github.run_attempt }}
+          path: release-output/image/app.jar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Collect ordinary quality report files
+        if: ${{ always() }}
+        run: python3 control/.github/scripts/release_files.py reports source release-output
       - name: Upload quality reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -154,11 +136,7 @@ jobs:
           name: quality-reports
           retention-days: 7
           if-no-files-found: ignore
-          path: |
-            source/*/target/surefire-reports/TEST-*.xml
-            source/*/target/site/jacoco/jacoco.xml
-            source/*/target/mimir-quality/**/pmd.xml
-            source/*/target/mimir-quality/**/cpd.xml
+          path: release-output/reports/
 
   publish-docker-image:
     needs: [prepare, build-release]
@@ -173,36 +151,23 @@ jobs:
       - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.control_sha }}
+          ref: ${{ github.workflow_sha }}
           path: control
-          persist-credentials: false
-      - name: Checkout fixed release source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: source
           fetch-depth: 0
           persist-credentials: false
-      - name: Prepare temporary Maven settings
+      - name: Download JAR from the successful build in this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-release.outputs.artifact_id }}
+          path: image-context
+          merge-multiple: true
+      - name: Recheck JAR identity and image context
         env:
-          GITHUB_ACTOR: ${{ github.actor }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          SETTINGS_DIR=$(mktemp -d "$RUNNER_TEMP/midgard-maven.XXXXXX")
-          echo "MAVEN_SETTINGS_DIR=$SETTINGS_DIR" >> "$GITHUB_ENV"
-          python3 control/.github/scripts/maven_settings.py --output "$SETTINGS_DIR/settings.xml"
-      - name: Prepare trusted Dockerfile outside source context
-        env:
-          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          bash control/.github/scripts/release.sh set-revision --repo source --version "$RELEASE_VERSION"
-          cp control/Dockerfile "$MAVEN_SETTINGS_DIR/Dockerfile"
-          cp control/.dockerignore "$MAVEN_SETTINGS_DIR/Dockerfile.dockerignore"
-      - uses: docker/setup-qemu-action@v4
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+          JAR_SHA256: ${{ needs.build-release.outputs.jar_sha256 }}
+        run: python3 control/.github/scripts/release_files.py verify image-context "$JAR_SHA256"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -212,29 +177,22 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
-        run: bash control/.github/scripts/release.sh check-tag --repo source --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
+        run: bash control/.github/scripts/release.sh check-tag --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
       - name: Build and publish version image only
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: source
-          file: ${{ env.MAVEN_SETTINGS_DIR }}/Dockerfile
+          context: image-context
+          file: control/Dockerfile
+          target: release
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}
           labels: |
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ needs.prepare.outputs.source_sha }}
-          secret-files: |
-            maven_settings=${{ env.MAVEN_SETTINGS_DIR }}/settings.xml
-          cache-from: type=gha,scope=release-secret-v1
-          cache-to: type=gha,mode=max,scope=release-secret-v1
-      - name: Remove temporary Maven credentials
-        if: ${{ always() }}
-        run: |
-          if [ -n "${MAVEN_SETTINGS_DIR:-}" ]; then
-            rm -rf -- "$MAVEN_SETTINGS_DIR"
-          fi
+          cache-from: type=gha,scope=release-runtime-v2
+          cache-to: type=gha,mode=max,scope=release-runtime-v2
 
   create-github-release:
     needs: [prepare, build-release, publish-docker-image]
@@ -252,14 +210,8 @@ jobs:
       - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.control_sha }}
+          ref: ${{ github.workflow_sha }}
           path: control
-          persist-credentials: false
-      - name: Checkout fixed release source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: ${{ needs.prepare.outputs.source_sha }}
-          path: source
           fetch-depth: 0
           persist-credentials: false
       - name: Verify tag still points to the fixed source
@@ -267,15 +219,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
-        run: bash control/.github/scripts/release.sh check-tag --repo source --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
+        run: bash control/.github/scripts/release.sh check-tag --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
       - name: Prepare release notes and retain existing latest identity
         id: release_state
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           set -euo pipefail
-          bash control/.github/scripts/release.sh notes --repo source --version "$RELEASE_VERSION" --output "$RUNNER_TEMP/midgard-release-notes.md"
+          bash control/.github/scripts/release.sh notes --repo control --source-sha "$SOURCE_SHA" --version "$RELEASE_VERSION" --output "$RUNNER_TEMP/midgard-release-notes.md"
           STATUS=$(bash control/.github/scripts/release.sh release-status --version "$RELEASE_VERSION")
           echo "make_latest=$(python3 -c 'import json,sys; print(str(json.load(sys.stdin)["make_latest"]).lower())' <<< "$STATUS")" >> "$GITHUB_OUTPUT"
       - name: Create or update version release
@@ -307,8 +260,9 @@ jobs:
       - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.control_sha }}
+          ref: ${{ github.workflow_sha }}
           path: control
+          fetch-depth: 0
           persist-credentials: false
       - name: Checkout main for controlled fast-forward update
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -317,9 +271,9 @@ jobs:
           path: source
           fetch-depth: 0
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: ${{ needs.publish-docker-image.result == 'success' }}
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: ${{ needs.publish-docker-image.result == 'success' }}
         with:
           registry: ghcr.io

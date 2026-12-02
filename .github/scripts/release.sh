@@ -149,6 +149,14 @@ case "$OPERATION" in
         printf '{"version":"%s","tag":"%s","source_sha":"%s","control_sha":"%s"}\n' "$VERSION" "$TAG" "$SOURCE_SHA" "$CONTROL_SHA"
         ;;
     check-tag) check_tag; printf '{"tag_verified":true}\n';;
+    export-source)
+        # 仅取固定提交的数据；宿主不检出、不运行候选工作树或 Git hooks。
+        check_tag
+        git_cmd fetch --no-tags origin "$SOURCE_SHA" >/dev/null
+        [ "$(git_cmd rev-parse 'FETCH_HEAD^{commit}')" = "$SOURCE_SHA" ]
+        git_cmd archive --format=tar "$SOURCE_SHA" > "$WORK/source.tar"
+        python3 "$SCRIPT_DIR/release_files.py" extract "$WORK/source.tar" "$OUTPUT"
+        ;;
     set-revision)
         policy normalize --version "$VERSION" >/dev/null
         pom_xml set "$REPO/pom.xml" "$VERSION"
@@ -168,12 +176,21 @@ case "$OPERATION" in
     notes)
         : > "$OUTPUT"
         VERSION=$(policy normalize --version "$VERSION" | json_field version)
-        if [ -f "$REPO/CHANGELOG.md" ]; then
+        CHANGELOG="$REPO/CHANGELOG.md"
+        if [ -n "$SOURCE_SHA" ]; then
+            [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            CHANGELOG="$WORK/CHANGELOG.md"
+            ENTRIES=$(git_cmd ls-tree "$SOURCE_SHA" -- CHANGELOG.md)
+            if [ -n "$ENTRIES" ]; then
+                git_cmd show "$SOURCE_SHA:CHANGELOG.md" > "$CHANGELOG"
+            fi
+        fi
+        if [ -f "$CHANGELOG" ]; then
             awk -v v="$VERSION" '
               /^## / {if(active)exit; plain="## "v; tail=substr($0,length(plain)+1,1);
                 active=(index($0,"## ["v"]")==1 || (index($0,plain)==1 && (tail=="" || tail==" ")))}
               active {print}
-            ' "$REPO/CHANGELOG.md" > "$OUTPUT"
+            ' "$CHANGELOG" > "$OUTPUT"
         fi
         if [ ! -s "$OUTPUT" ]; then printf 'Release %s\n\nSee CHANGELOG.md for details.\n' "$VERSION" > "$OUTPUT"; fi
         ;;

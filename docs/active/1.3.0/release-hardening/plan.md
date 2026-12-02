@@ -44,12 +44,13 @@ T1 构建凭据接口和 T2 版本策略为不同文件职责，可独立实现�
 
 - prepare使用env解析版本并固定source_sha；校验tag存在、main祖先关系，去掉HEAD fallback；独立固定control_sha并checkout可信helper/Dockerfile。启动各发布写入阶段前复核tag；发现移动停止后续阶段，已在途产物保留固定SHA和失败摘要，不声称可原子撤销。
 - 顶层固定并发组、queue:max、cancel-in-progress:false；保留已有push-tag/manual输入及skip_docker语义，新增手动入口来源main检查。
-- build-release 和 publish-docker-image 各自在 RUNNER_TEMP 生成并清理配置。build-release 使用 packages:read 并在正式 revision 上执行完整 CI 门禁；历史恢复的兼容范围见设计。各 Maven 调用显式 -s，移除默认~/.m2/settings.xml依赖与仅配置步骤设置Token的陷阱。build-push只传secret-files，切换新cache scope。历史源码与控制文件分开，可信Dockerfile/忽略规则供tag构建使用；不改历史应用源码。
+- build-release仅归档固定源码并在隔离Docker容器内执行候选Maven；packages:read凭据以临时只读settings挂载，容器不接收宿主Actions令牌/缓存端点、Git/home/Docker socket或共享Maven缓存，结束销毁。使用实际调用的release-build.sh和纯文件helper release_files.py；按设计保留完整CI门禁及原提交历史兼容门禁。
+- 宿主只复制无链接的普通JAR/XML；以同次artifact ID及SHA-256将唯一可执行JAR交给publish，复核后使用可信Dockerfile的release阶段组装镜像。发布写权限job不执行候选Maven、不读取Maven配置；默认本地多阶段入口仍保留required BuildKit secret。镜像GHA缓存切换release-runtime-v2，Docker actions六处固定官方提交SHA。
 - 镜像发布只推版本tag并输出digest、版本与源码SHA标签；GitHub版本Release先读取Latest身份，仅目标本来就是Latest时传true保留，其他false；404以外的读取失败不继续。共享推进job依赖版本Release成功和镜像success/skipped，显式处理always/needs跳过语义。
 - 读取main唯一revision与可信latest版本后调用实际decide，normal push只改根POM；移除自动rebase/pull fallback。推送失败即停止；成功/无需更新后在latest写入前重新读取并判定。
 - skip_docker不读写Docker latest、不变更GitHub Latest标记；重复执行不再提交相同main版本；历史重发只处理版本专属产物。所有未知远端状态失败关闭而不是当不存在。
 
-**验收**：解析YAML、运行actionlint及抽取shell的bash -n；逐项断言job依赖、权限、字段来源、固定group和secret覆盖，包含runner上每条Maven调用与各job独立生成/清理配置。用远端响应夹具验证状态解析和是否执行写入的选择，纯测试不访问GitHub/GHCR，不冒充fork验收。不触发release-please/create-tag工作流，也不修改分支保护。
+**验收**：解析YAML、运行actionlint及抽取shell的bash -n；逐项断言job依赖、权限、字段来源、固定group和secret覆盖，包含候选容器的挂载/环境、只读权限、清理、普通文件边界及同次JAR身份传递。用远端响应夹具验证状态解析和是否执行写入的选择，纯测试不访问GitHub/GHCR，不冒充fork验收。不触发release-please/create-tag工作流，也不修改分支保护。
 
 ### T4：本地验证与开发说明
 
@@ -84,7 +85,7 @@ T1 构建凭据接口和 T2 版本策略为不同文件职责，可独立实现�
 | 并发乱序 | 两个不同版本触发均保留记录并串行；无论进入顺序，main与latest不倒退；记录queue等待和job结果 |
 | skip_docker/失败 | 跳过Docker仍可完成版本Release和安全main推进，不写两个latest；缺tag/移动tag/坏main/未知latest/非快进推送分别失败，无fallback/强推 |
 
-层/cache检查需覆盖压缩blob解压内容及嵌套归档，不只搜索导出包表面。cache mount不属于普通镜像层，GHA导出也不能替代其验收：冷/热构建后在同一专用builder以相同cache id、不带secret的只读挂载检查步骤导出repository内容到临时产物，扫描标记为0；runner Maven repository也在缓存上传前检查，单独记录结果。使用干净的专用builder与全新scope，禁止清理用户现有缓存。标记配置可通过无认证的专用依赖夹具验证读取，真实认证单独验证，避免把无效Token造成的失败记成泄露验收通过。
+层/cache检查需覆盖压缩blob解压内容及嵌套归档，不只搜索导出包表面。cache mount不属于普通镜像层，GHA导出也不能替代其验收：冷/热构建后在同一专用builder以相同cache id、不带secret的只读挂载检查步骤导出repository内容到临时产物，扫描标记为0；Release候选Maven无runner repository缓存上传，另验证容器不可访问宿主凭据/Actions缓存端点，候选退出后/tmp缓存销毁；本地builder cache mount检查仍单独记录。使用干净的专用builder与全新scope，禁止清理用户现有缓存。标记配置可通过无认证的专用依赖夹具验证读取，真实认证单独验证，避免把无效Token造成的失败记成泄露验收通过。
 
 TD-007仅在secret全部消费路径、成功解析和各检查面0标记均有证据后关闭；TD-008仅在新版、旧tag、重复、并发和失败恢复的fork实测满足Spec后关闭。远端不可用则保留明确待验收，不以本地单测替代。
 

@@ -38,7 +38,7 @@ RUN --mount=type=secret,id=maven_settings,required=true \
     mvn -s /run/secrets/maven_settings clean package -DskipTests -Pci
 
 # -------------------- 运行阶段 --------------------
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:17-jre AS runtime-base
 
 LABEL maintainer="YoungerYang-Y"
 LABEL description="Midgard Backend Template"
@@ -51,9 +51,6 @@ RUN apt-get update && \
     useradd --system --gid app --create-home --home-dir /app app
 
 WORKDIR /app
-
-# 从构建阶段复制 Spring Boot 可执行 fat JAR（-exec classifier，见 start/pom.xml）
-COPY --from=builder /build/start/target/start-*-exec.jar app.jar
 
 # 设置文件权限
 RUN chown -R app:app /app
@@ -71,3 +68,11 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
 
 # 启动命令
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+
+# 发布只组装同次运行通过门禁的 JAR，写权限 job 不运行候选 Maven。
+FROM runtime-base AS release
+COPY --chown=app:app app.jar app.jar
+
+# 默认本地构建仍使用完整的 Maven 多阶段入口。
+FROM runtime-base AS runtime
+COPY --from=builder --chown=app:app /build/start/target/start-*-exec.jar app.jar
