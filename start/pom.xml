@@ -63,6 +63,14 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes>
+                    <exclude>**/application-local.yml</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
             <!-- repackage 继承 Parent 配置；使用 exec classifier 生成独立可执行包，保留薄 JAR 主构件。 -->
             <plugin>

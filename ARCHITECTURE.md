@@ -16,14 +16,14 @@ Midgard 是一个遵循 COLA 分层理念的 DDD 后端服务模板，用于快�
 
 ## 业务领域
 
-业务领域划分独立维护在 `docs/DOMAINS.md`。
+业务领域划分独立维护在[领域说明](docs/DOMAINS.md)。
 
 ## 2. 模块总览
 
 | 模块 | 角色 | 说明 |
 | --- | --- | --- |
-| `client` | 外部契约层 | 面向跨服务调用的接口与 DTO |
-| `adapter` | 协议适配层 | Web、mobile、wap、RPC、MQ 等入站适配 |
+| `client` | 外部契约层 | 预留跨服务接口与 DTO，当前仅有包声明 |
+| `adapter` | 协议适配层 | 已实现 Customer REST Controller，其他入站协议按需扩展 |
 | `app` | 应用层 | 用例编排、事务边界、命令查询执行 |
 | `domain` | 领域层 | 领域模型、规则、Repository 接口 |
 | `infrastructure` | 基础设施层 | Repository 实现、DO、外部 Gateway、技术配置 |
@@ -72,7 +72,7 @@ start 中写业务逻辑
 
 - 组织用例流程。
 - 负责事务边界、幂等、调用顺序和组合逻辑。
-- 常见组织方式是 `AppService + CmdExe/QryExe`。
+- Customer 用例由 AppService 编排，复杂用例可按需提取 CmdExe/QryExe。
 
 ### `domain`
 

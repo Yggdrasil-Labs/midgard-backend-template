@@ -42,6 +42,15 @@
 - 验证需区分资源打包与真实数据库迁移；检查包内脚本不能代替空库初始化、已有库迁移及 Flyway 校验。
 - 1.3.0 客户 V2 会重命名审计时间列并新增版本，必须停止旧实例及写流量后升级。迁移前按[数据一致性设计](../active/1.3.0/data-consistency/design.md#数据模型与迁移b1b3)比较实际结构与 V1 预期 DDL，结构漂移立即停止；Flyway validate 不能代替结构比对。迁移/恢复和运行验收按[人工步骤](../active/1.3.0/data-consistency/plan.md#t5专用环境人工迁移并发与消费验收)执行，未验收时不记为数据库可用。
 
+### 数据库结构参考
+
+在仓库根目录使用 Python 3 运行以下命令。生成器从 Start 模块的 Flyway SQL 推导结构，输出[数据库结构参考](../generated/db-schema.md)。
+
+```bash
+python3 scripts/export-db-schema.py
+python3 scripts/export-db-schema.py --check
+```
+
 ## 运行时配置
 
 - 日志由 `logging.config=classpath:com/yggdrasil/labs/log/logback/container.xml` 显式选定，默认文本、标准输出，不配置文件日志。消息及异常链使用四组凭据脱敏；路径/IP/User-Agent 等不能视为已全面脱敏，勿新增真实凭据或请求体日志。
@@ -55,16 +64,19 @@
 ### 测试范围
 
 - 项目测试仅包含单元测试、MockMvc standalone 测试与 ArchUnit 架构测试。
+- 架构入口为 Start 的 [ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)：Mimir 推荐组合检查业务分层、领域框架隔离和根包直接子包循环，原有五层规则继续保护 Start 访问边界。生产扫描排除测试类；[ArchitectureRulesTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) 按显式类列表导入各层 `archfixture` 测试夹具，验证合法依赖和违规诊断，不把夹具加入生产扫描或制品。
 - 不新增启动 Spring 上下文、连接真实数据库或访问外部 I/O 的集成测试；不要把此类测试改名后并入 Surefire。
 - standalone 与 mock 测试验证其隔离边界内的行为，不能据此声称真实数据库、完整 Spring 装配或外部系统行为已验证。需要这些证据时，作为独立的运行环境验证说明对象与环境，不在项目中新增集成测试。
 - 默认 `test`、`verify`、`precheck` 与 `ci` 生命周期无需 Docker，也不需要 `-DskipITs`。
 
 | 改动 | 所需证据 |
 | --- | --- |
-| 纯文档 | 本次文件的格式、链接、导航和事实核对；`git diff --check` |
+| 纯文档 | `python3 scripts/check-docs.py` 检查链接和索引，`python3 scripts/export-db-schema.py --check` 检查结构参考，`git diff --check` 检查差异格式；按源码复核能力说明 |
 | 局部逻辑 | 相关单元测试、MockMvc standalone 或架构测试及受影响模块检查；明确外部环境行为未由这些测试验证 |
 | 接口、持久化或配置 | 对应契约与隔离测试；需真实数据库或完整上下文的结论不能由 mock 替代，作为独立运行环境验证记录 |
 | 跨模块或依赖变化 | 受影响模块构建、兼容性及适用回归验证 |
+
+链接检查会报告越出本仓的未登记路径，以及缺少定义的显式 Markdown 引用。当前跨仓目标为同级 Asgard 仓库：检出时校验文件和片段，单仓 CI 缺少该仓库时跳过其链接。在两仓工作区使用 `python3 scripts/check-docs.py --check-siblings` 可要求跨仓引用全部接受校验。
 
 以下 Maven 命令用于已授权的实施与验证。测试生命周期运行单元测试、MockMvc standalone 测试和 ArchUnit 测试，不启动集成测试或依赖 Docker。
 

@@ -2,476 +2,294 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       version:
-        description: '发布版本号（例如：1.2.3）。会自动使用 tag：v{version} 的代码执行。'
+        description: '正式版本（如1.3.0或v1.3.0），须从升级后的main调用'
         required: true
         type: string
       skip_docker:
-        description: '可选：跳过发布 Docker 镜像（GHCR）'
-        required: false
+        description: '跳过Docker，不推进两个latest'
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
+# 不同tag共用main/latest；不能按ref拆锁或取消正在执行的发布。
+concurrency:
+  group: release-shared-state
+  cancel-in-progress: false
+  queue: max
+
 env:
   MAVEN_OPTS: -Xmx1024m -XX:+UseG1GC
-  JAVA_VERSION: '17'
+  PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      ref: ${{ steps.vars.outputs.ref }}
-      tag: ${{ steps.vars.outputs.tag }}
       version: ${{ steps.vars.outputs.version }}
-    steps:
-      - name: Resolve release tag/ref/version
-        id: vars
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            INPUT_VERSION="${{ inputs.version }}"
-            VERSION="${INPUT_VERSION#v}"
-            TAG="v${VERSION}"
-            REF="refs/tags/${TAG}"
-          else
-            TAG="${GITHUB_REF#refs/tags/}"
-            VERSION="${TAG#v}"
-            REF="${GITHUB_REF}"
-          fi
-
-          echo "Resolved ref: $REF"
-          echo "Resolved tag: $TAG"
-          echo "Resolved version: $VERSION"
-
-          echo "ref=$REF" >> "$GITHUB_OUTPUT"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-  build-verify:
-    runs-on: ubuntu-latest
-    needs: [ prepare ]
-    permissions:
-      contents: read
+      tag: ${{ steps.vars.outputs.tag }}
+      source_sha: ${{ steps.vars.outputs.source_sha }}
+      control_sha: ${{ steps.vars.outputs.control_sha }}
+      image: ${{ steps.vars.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.workflow_sha }}
+          path: control
           fetch-depth: 0
-
-      - name: Set up JDK ${{ env.JAVA_VERSION }}
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-        with:
-          java-version: ${{ env.JAVA_VERSION }}
-          distribution: 'temurin'
-          cache: 'maven'
-
-      - name: Make Maven Wrapper executable
+          persist-credentials: false
+      - name: Resolve and validate fixed release target
+        id: vars
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONTROL_SHA: ${{ github.workflow_sha }}
+          INPUT_VERSION: ${{ inputs.version }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_REF: ${{ github.ref }}
+          EVENT_SHA: ${{ github.sha }}
         run: |
-          if [ -f "mvnw" ]; then
-            chmod +x mvnw
-            ls -la mvnw
-            echo "Maven Wrapper made executable"
-          else
-            echo "Error: mvnw not found"
-            exit 1
-          fi
-
-      - name: Verify build (format check + compile)
-        run: ./mvnw -B -U spotless:check clean package -DskipTests
+          set -euo pipefail
+          TARGET=$(bash control/.github/scripts/release.sh prepare --repo control)
+          printf '%s\n' "$TARGET"
+          for key in version tag source_sha control_sha; do
+            echo "$key=$(python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$key" <<< "$TARGET")" >> "$GITHUB_OUTPUT"
+          done
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
   build-release:
+    needs: prepare
     runs-on: ubuntu-latest
-    needs: [ prepare, build-verify ]
     permissions:
       contents: read
       packages: read
+    outputs:
+      artifact_id: ${{ steps.jar_upload.outputs.artifact-id }}
+      jar_sha256: ${{ steps.jar.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Checkout trusted release controls
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.workflow_sha }}
+          path: control
           fetch-depth: 0
-
-      - name: Set up JDK ${{ env.JAVA_VERSION }}
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
-        with:
-          java-version: ${{ env.JAVA_VERSION }}
-          distribution: 'temurin'
-          cache: 'maven'
-
-      - name: Make Maven Wrapper executable
-        run: |
-          if [ -f "mvnw" ]; then
-            chmod +x mvnw
-            ls -la mvnw
-            echo "Maven Wrapper made executable"
-          else
-            echo "Error: mvnw not found"
-            exit 1
-          fi
-
-      - name: Update version in pom.xml for release
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          
-          if [ -z "$VERSION" ]; then
-            echo "Error: Version is empty"
-            exit 1
-          fi
-          
-          echo "Updating pom.xml revision to: $VERSION"
-          
-          # 使用 sed 更新 pom.xml 中的版本号（GitHub Actions runner 是 Linux）
-          sed -i "s|<revision>[^<]*</revision>|<revision>$VERSION</revision>|g" pom.xml
-          
-          echo "Updated pom.xml:"
-          grep -A 2 -B 2 "<revision>" pom.xml
-          
-          # 验证所有子模块的 pom.xml 也会使用正确的版本号
-          echo ""
-          echo "Verifying version in submodules..."
-          find . -name "pom.xml" -type f | head -5 | while read pom; do
-            if grep -q "<version>\${revision}</version>" "$pom" 2>/dev/null; then
-              echo "  ✓ $pom uses \${revision}"
-            fi
-          done
-
-      - name: Configure Maven for GitHub Packages
-        run: |
-          mkdir -p ~/.m2
-          cat > ~/.m2/settings.xml << 'EOF'
-          <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
-                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                    xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
-            <servers>
-              <server>
-                <id>github</id>
-                <username>${env.GITHUB_ACTOR}</username>
-                <password>${env.GITHUB_TOKEN}</password>
-              </server>
-            </servers>
-          </settings>
-          EOF
+          persist-credentials: false
+      - name: Export fixed source as data
         env:
+          CONTROL_SHA: ${{ needs.prepare.outputs.control_sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [ "$(git -C control rev-parse HEAD)" = "$CONTROL_SHA" ]
+          bash control/.github/scripts/release.sh export-source --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA" --output source
+      - name: Prepare temporary read-only Maven credentials
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Flatten POM files before deploy
         run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          echo "Executing flatten:flatten to replace \${revision} variables with version: $VERSION"
-          ./mvnw -B -U -Drevision=$VERSION flatten:flatten
-          echo "Flatten completed. Verifying flattened POMs..."
-          find . -name ".flattened-pom.xml" -type f | head -3 | while read pom; do
-            echo "Checking: $pom"
-            if grep -q "<version>\${revision}</version>" "$pom" 2>/dev/null; then
-              echo "  ⚠️  WARNING: $pom still contains \${revision}"
-            else
-              echo "  ✓ $pom has been flattened correctly"
-            fi
-          done
-
-      - name: Build packages (jar files)
+          set -euo pipefail
+          SETTINGS_DIR=$(mktemp -d "$RUNNER_TEMP/midgard-maven.XXXXXX")
+          echo "MAVEN_SETTINGS_DIR=$SETTINGS_DIR" >> "$GITHUB_ENV"
+          python3 control/.github/scripts/maven_settings.py --output "$SETTINGS_DIR/settings.xml"
+      - name: Verify release candidate inside isolated container
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          echo "Building packages with version: $VERSION"
-          ./mvnw -B -U -DskipTests=true -Drevision=$VERSION \
-            package
-          echo "Verifying jar files were built..."
-          find . -name "*.jar" -path "*/target/*" -not -path "*/original-*" | head -10
+          set -euo pipefail
+          bash control/.github/scripts/release.sh set-revision --repo source --version "$RELEASE_VERSION"
+          bash control/.github/scripts/release-build.sh source "$MAVEN_SETTINGS_DIR/settings.xml"
+      - name: Remove temporary Maven credentials
+        if: ${{ always() }}
+        run: |
+          if [ -n "${MAVEN_SETTINGS_DIR:-}" ]; then
+            rm -rf -- "$MAVEN_SETTINGS_DIR"
+          fi
+      - name: Collect and verify executable JAR
+        id: jar
+        run: |
+          set -euo pipefail
+          SHA256=$(python3 control/.github/scripts/release_files.py collect source release-output)
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+      - name: Upload verified executable JAR
+        id: jar_upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-jar-${{ github.run_attempt }}
+          path: release-output/image/app.jar
+          retention-days: 7
+          if-no-files-found: error
+      - name: Collect ordinary quality report files
+        if: ${{ always() }}
+        run: python3 control/.github/scripts/release_files.py reports source release-output
+      - name: Upload quality reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: quality-reports
+          retention-days: 7
+          if-no-files-found: ignore
+          path: release-output/reports/
 
-  # ==================== Docker 镜像发布（GHCR） ====================
   publish-docker-image:
-    runs-on: ubuntu-latest
-    needs: [ prepare, build-release ]
+    needs: [prepare, build-release]
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_docker) }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
-      - name: Checkout code
+      - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.workflow_sha }}
+          path: control
           fetch-depth: 0
-
-      - name: Update version in pom.xml for docker build
-        run: |
-          VERSION="${{ needs.prepare.outputs.version }}"
-          echo "Updating pom.xml revision to: $VERSION"
-          sed -i "s|<revision>[^<]*</revision>|<revision>$VERSION</revision>|g" pom.xml
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to GitHub Container Registry
-        uses: docker/login-action@v4
+          persist-credentials: false
+      - name: Download JAR from the successful build in this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-release.outputs.artifact_id }}
+          path: image-context
+          merge-multiple: true
+      - name: Recheck JAR identity and image context
+        env:
+          JAR_SHA256: ${{ needs.build-release.outputs.jar_sha256 }}
+        run: python3 control/.github/scripts/release_files.py verify image-context "$JAR_SHA256"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Normalize Docker image name
-        id: image
-        shell: bash
-        run: |
-          IMAGE_ID="ghcr.io/${{ github.repository }}"
-          IMAGE_ID="${IMAGE_ID,,}"
-          echo "Using image id: $IMAGE_ID"
-          echo "image=$IMAGE_ID" >> "$GITHUB_OUTPUT"
-
-      - name: Extract metadata for Docker
-        id: meta
-        uses: docker/metadata-action@v6
+      - name: Verify tag still points to the fixed source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: bash control/.github/scripts/release.sh check-tag --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
+      - name: Build and publish version image only
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          images: ${{ steps.image.outputs.image }}
-          tags: |
-            type=semver,pattern={{version}},value=${{ needs.prepare.outputs.tag }}
-            type=raw,value=latest
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
+          context: image-context
+          file: control/Dockerfile
+          target: release
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            GITHUB_ACTOR=${{ github.actor }}
-            GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
-            VERSION=${{ needs.prepare.outputs.version }}
-            REVISION=${{ github.sha }}
-            BUILD_DATE=${{ github.event.head_commit.timestamp || github.run_started_at }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: Output image info
-        run: |
-          echo "============================================"
-          echo "🐳 Docker 镜像发布成功！"
-          echo "============================================"
-          echo ""
-          echo "📦 镜像地址:"
-          echo "   ${{ steps.image.outputs.image }}:${{ needs.prepare.outputs.version }}"
-          echo "   ${{ steps.image.outputs.image }}:latest"
-          echo ""
-          echo "🚀 拉取命令:"
-          echo "   docker pull ${{ steps.image.outputs.image }}:${{ needs.prepare.outputs.version }}"
-          echo ""
-          echo "▶️  运行命令:"
-          echo "   docker run -d --name midgard-backend \\"
-          echo "     -p 8081:8081 -p 20880:20880 \\"
-          echo "     -e SPRING_PROFILES_ACTIVE=dev \\"
-          echo "     ghcr.io/${{ github.repository }}:${{ needs.prepare.outputs.version }}"
+          tags: ${{ needs.prepare.outputs.image }}:${{ needs.prepare.outputs.version }}
+          labels: |
+            org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.source_sha }}
+          cache-from: type=gha,scope=release-runtime-v2
+          cache-to: type=gha,mode=max,scope=release-runtime-v2
 
   create-github-release:
-    runs-on: ubuntu-latest
-    needs: [ prepare, build-release, publish-docker-image ]
+    needs: [prepare, build-release, publish-docker-image]
     if: >-
-      ${{ always()
-        && needs.build-release.result == 'success'
-        && (needs.publish-docker-image.result == 'success' || needs.publish-docker-image.result == 'skipped')
-      }}
+      ${{ always() && !cancelled()
+          && needs.prepare.result == 'success'
+          && needs.build-release.result == 'success'
+          && (needs.publish-docker-image.result == 'success'
+              || (needs.publish-docker-image.result == 'skipped'
+                  && github.event_name == 'workflow_dispatch' && inputs.skip_docker)) }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout code
+      - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.prepare.outputs.ref }}
+          ref: ${{ github.workflow_sha }}
+          path: control
           fetch-depth: 0
-
-      - name: Extract release notes from CHANGELOG
-        id: changelog
+          persist-credentials: false
+      - name: Verify tag still points to the fixed source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: bash control/.github/scripts/release.sh check-tag --repo control --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
+      - name: Prepare release notes and retain existing latest identity
+        id: release_state
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          TAG_NAME="${{ needs.prepare.outputs.tag }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          
-          # 默认 release notes（带图标）
-          DEFAULT_NOTES="## 🚀 Release $VERSION
-          
-          Release $VERSION is now available! 🎉
-          
-          📝 See the [changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) for details."
-          
-          # 检查 CHANGELOG.md 是否存在
-          if [ ! -f "CHANGELOG.md" ]; then
-            echo "CHANGELOG.md not found, using default release notes"
-            RELEASE_NOTES="$DEFAULT_NOTES"
-          else
-            # release-please 生成的 CHANGELOG 格式通常是：
-            # ## [1.0.0] - 2024-01-01
-            # 或
-            # ## 1.0.0 - 2024-01-01
-            
-            # 尝试提取对应版本的 release notes
-            # 使用 awk 提取从版本标题到下一个版本标题（或文件结尾）之间的内容
-            EXTRACTED=$(awk -v version="$VERSION" '
-              BEGIN {
-                found=0
-                in_section=0
-              }
-              /^## \[/ || /^## [0-9]/ {
-                if (in_section) exit
-                # 使用 index() 进行字面量字符串匹配，避免正则表达式元字符问题
-                # 检查格式: ## [1.0.0] 或 ## 1.0.0
-                if (index($0, "[" version "]") > 0 || index($0, "## " version) == 1) {
-                  found=1
-                  in_section=1
-                  print
-                  next
-                }
-              }
-              in_section { print }
-            ' CHANGELOG.md)
-            
-            if [ -n "$EXTRACTED" ] && [ ${#EXTRACTED} -gt 10 ]; then
-              # 只为版本标题添加火箭图标（CHANGELOG已经包含章节和条目的图标）
-              CHANGELOG_CONTENT=$(echo "$EXTRACTED" | sed \
-                -e 's/^## \[\([^]]*\)\]/## 🚀 Release \1/g' \
-                -e 's/^## \([0-9][^ ]*\) /## 🚀 Release \1 /g' \
-                -e 's/BREAKING CHANGE/💥 BREAKING CHANGE/g' \
-                -e 's/Breaking Change/💥 Breaking Change/g')
-              
-              # 分步骤构建 release notes，添加发布横幅和安装说明
-              RELEASE_NOTES=""
-              RELEASE_NOTES="${RELEASE_NOTES}🎉 **Release ${VERSION} is now available!**"
-              RELEASE_NOTES="${RELEASE_NOTES}"$'\n'$'\n'
-              RELEASE_NOTES="${RELEASE_NOTES}${CHANGELOG_CONTENT}"
-              RELEASE_NOTES="${RELEASE_NOTES}"$'\n'$'\n'
-              RELEASE_NOTES="${RELEASE_NOTES}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-              RELEASE_NOTES="${RELEASE_NOTES}"$'\n'$'\n'
-              RELEASE_NOTES="${RELEASE_NOTES}📖 [View Full Changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md) | 📋 [Documentation](https://github.com/${{ github.repository }}/blob/main/README.md)"
-              
-              echo "Successfully extracted and enhanced release notes from CHANGELOG.md"
-            else
-              echo "Could not extract release notes from CHANGELOG.md, using default"
-              RELEASE_NOTES="$DEFAULT_NOTES"
-            fi
-          fi
-          
-          # 使用 multiline output
-          {
-            echo "release_notes<<EOF"
-            echo "$RELEASE_NOTES"
-            echo "EOF"
-          } >> $GITHUB_OUTPUT
-          
-          echo "Release notes prepared (first 300 chars):"
-          echo "$RELEASE_NOTES" | head -c 300
-          echo ""
-
-      - name: Create GitHub Release
+          set -euo pipefail
+          bash control/.github/scripts/release.sh notes --repo control --source-sha "$SOURCE_SHA" --version "$RELEASE_VERSION" --output "$RUNNER_TEMP/midgard-release-notes.md"
+          STATUS=$(bash control/.github/scripts/release.sh release-status --version "$RELEASE_VERSION")
+          echo "make_latest=$(python3 -c 'import json,sys; print(str(json.load(sys.stdin)["make_latest"]).lower())' <<< "$STATUS")" >> "$GITHUB_OUTPUT"
+      - name: Create or update version release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Release ${{ needs.prepare.outputs.version }}
-          body: ${{ steps.changelog.outputs.release_notes }}
+          body_path: ${{ runner.temp }}/midgard-release-notes.md
           draft: false
           prerelease: false
+          make_latest: ${{ steps.release_state.outputs.make_latest }}
           generate_release_notes: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   update-dev-version:
-    runs-on: ubuntu-latest
-    needs: [ prepare, build-release, publish-docker-image ]
+    needs: [prepare, build-release, publish-docker-image, create-github-release]
     if: >-
-      ${{ always()
-        && needs.build-release.result == 'success'
-        && (needs.publish-docker-image.result == 'success' || needs.publish-docker-image.result == 'skipped')
-      }}
+      ${{ always() && !cancelled()
+          && needs.prepare.result == 'success'
+          && needs.build-release.result == 'success'
+          && needs.create-github-release.result == 'success'
+          && (needs.publish-docker-image.result == 'success'
+              || (needs.publish-docker-image.result == 'skipped'
+                  && github.event_name == 'workflow_dispatch' && inputs.skip_docker)) }}
+    runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     steps:
-      - name: Checkout code
+      - name: Checkout trusted release controls
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.workflow_sha }}
+          path: control
           fetch-depth: 0
-
-      - name: Get released version from tag
-        id: get_version
+          persist-credentials: false
+      - name: Checkout main for controlled fast-forward update
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: ${{ needs.publish-docker-image.result == 'success' }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: ${{ needs.publish-docker-image.result == 'success' }}
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Recheck state and advance main and latest safely
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          IMAGE_DIGEST: ${{ needs.publish-docker-image.outputs.digest }}
+          SKIP_DOCKER: ${{ needs.publish-docker-image.result == 'skipped' }}
         run: |
-          TAG_NAME="${{ needs.prepare.outputs.tag }}"
-          VERSION="${{ needs.prepare.outputs.version }}"
-          TAG_SHA=$(git rev-parse $TAG_NAME^{commit} 2>/dev/null || git rev-parse HEAD)
-          
-          echo "Released version: $VERSION"
-          echo "Tag: $TAG_NAME"
-          echo "Tag commit SHA: $TAG_SHA"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=$TAG_NAME" >> $GITHUB_OUTPUT
-          echo "tag_sha=$TAG_SHA" >> $GITHUB_OUTPUT
-
-      - name: Calculate next development version
-        id: next_version
-        run: |
-          VERSION="${{ steps.get_version.outputs.version }}"
-          # 移除可能的 -SNAPSHOT 后缀（如果有）
-          VERSION=${VERSION%-SNAPSHOT}
-          
-          # 解析版本号：主版本.次版本.修订版本
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
-          
-          # 计算下一个开发版本（patch + 1，然后加上 -SNAPSHOT）
-          NEXT_PATCH=$((PATCH + 1))
-          NEXT_VERSION="${MAJOR}.${MINOR}.${NEXT_PATCH}-SNAPSHOT"
-          
-          echo "Current released version: $VERSION"
-          echo "Next development version: $NEXT_VERSION"
-          echo "next_version=$NEXT_VERSION" >> $GITHUB_OUTPUT
-
-      - name: Checkout main branch
-        run: |
-          git checkout main
-          git pull origin main
-
-      - name: Update version
-        run: |
-          NEXT_VERSION="${{ steps.next_version.outputs.next_version }}"
-          
-          # 更新 pom.xml 中的版本号
-          echo "Updating pom.xml to version: $NEXT_VERSION"
-          sed -i.bak "s|<revision>[^<]*</revision>|<revision>$NEXT_VERSION</revision>|g" pom.xml
-          rm -f pom.xml.bak
-          
-          echo "Updated pom.xml content:"
-          grep -A 2 -B 2 "<revision>" pom.xml
-
-      - name: Commit and push changes
-        run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
-          
-          # 在提交前拉取最新更改
-          echo "Pulling latest changes from main before committing..."
-          git pull --rebase origin main || git pull origin main
-          
-          # 添加所有更改的文件
-          git add pom.xml
-          
-          # 检查是否有更改
-          if git diff --staged --quiet; then
-            echo "No changes to commit (version may already be updated)"
-          else
-            NEXT_VERSION="${{ steps.next_version.outputs.next_version }}"
-            
-            # 构建提交消息
-            COMMIT_MSG="chore: bump version to $NEXT_VERSION for next development cycle"
-            
-            git commit -m "$COMMIT_MSG"
-            
-            # 推送更改
-            git push origin main
-            
-            echo "Successfully updated version to $NEXT_VERSION"
-          fi
+          set -euo pipefail
+          args=()
+          if [ "$SKIP_DOCKER" = true ]; then args+=(--skip-docker); fi
+          bash control/.github/scripts/release.sh promote --repo source --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA" --image "$IMAGE" --digest "$IMAGE_DIGEST" "${args[@]}"

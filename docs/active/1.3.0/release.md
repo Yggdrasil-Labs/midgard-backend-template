@@ -3,7 +3,7 @@
 ## 版本摘要
 
 - **版本**：1.3.0
-- **状态**：实施中（升级门禁、error-contract-r、data-consistency 与 mimir-runtime-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与远端 CI 验收另计，其余需求未开始）
+- **状态**：实施中（升级门禁、error-contract-r、data-consistency、mimir-runtime-adoption 与 arch-test-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与本批远端 CI 验收另计，release-hardening 本地实现已完成、待容器及fork验收，docs-consistency 已本地实现）
 - **目标**：围绕消除技术债提升项目质量（文档、架构、测试、构建脚本、基础能力），以 Mimir Boot 2.4.0 能力替换本地重复实现。
 - **前置条件**：Mimir Boot 2.4.0 已正式发布（2026-11-20 已核实 Release、发布流水线及 Central 主要制品可下载）。本版本所有需求以 2.4.0 正式版能力为准；本项目非容器门禁已验证，完整应用与数据库集成仍待验收。
 - **跨项目协同**：Asgard 前端同步建立 1.3.0，对接本版本的 API 契约；契约规则见 [HTTP API 响应与错误契约](../../design-docs/arch-api-contract.md)。
@@ -18,9 +18,9 @@
 | error-contract-r | [实施计划](error-contract-r/plan.md) | 按 API 契约统一为 Mimir `R`；领域错误码枚举；删除本地 Advice 与 `ErrorResponse`；结构化校验详情；补齐长度校验 | TD-009、TD-010、TD-011 | mimir-upgrade-gates（本地已实现） | 已实现，已本地提交为 56a8716；本地完整门禁通过，运行环境及跨项目证据另计 |
 | data-consistency | [需求约定](data-consistency/spec.md) · [设计](data-consistency/design.md) · [实施计划](data-consistency/plan.md) | V2 迁移（`version`、审计字段改为 Mimir 命名）；乐观锁与影响行数检查；`AuditorProvider` 示例；分页单次查询；真实 MySQL 迁移验收 | TD-005、TD-012 | error-contract-r | 已实现，已本地提交为 7ec180b；本地完整门禁与独立代码审查通过，真实数据库/应用验收待补 |
 | mimir-runtime-adoption | [需求约定](mimir-runtime-adoption/spec.md) · [设计](mimir-runtime-adoption/design.md) · [实施计划](mimir-runtime-adoption/plan.md) | 显式采用 Mimir 控制台日志预设；移除 COLA 组件与扫描；关闭 Bean 覆盖；开发 CORS 使用明确来源并暴露 `X-Trace-Id` | TD-014 | mimir-upgrade-gates、error-contract-r（本地已满足） | 已实现，已本地提交为 5065183；本地完整门禁与独立代码审查通过，真实运行验收待补 |
-| arch-test-adoption | `1.3.0/arch-test-adoption/` | 架构测试改用 `ColaArchRules` 与 Mimir 测试基类；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 未开始 |
-| release-hardening | `1.3.0/release-hardening/` | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 未开始 |
-| docs-consistency | `1.3.0/docs-consistency/` | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 未开始 |
+| arch-test-adoption | [实施方案](arch-test-adoption/plan.md) | 架构测试接入 `ColaArchRules` 并保留 Start 保护；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 已实现，已本地提交 04a9492；本地完整门禁与独立代码审查通过，TD-013 已关闭，本批远端 CI 未验证 |
+| release-hardening | [需求约定](release-hardening/spec.md) · [设计](release-hardening/design.md) · [实施计划](release-hardening/plan.md) | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 本地已实现，单元与静态检查通过；Docker/认证/层与缓存/fork验收待补，TD 保持开放，已本地提交 8f4a044 |
+| docs-consistency | [实施计划](docs-consistency/plan.md) | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 已本地完成；文档及离线生成检查通过，CI 配置待远端运行 |
 
 推荐顺序：mimir-upgrade-gates → error-contract-r → data-consistency；mimir-runtime-adoption、arch-test-adoption 在升级后并行（前者的 COLA 依赖清理放在 error-contract-r 之后）；release-hardening 可随时插入；docs-consistency 收尾。
 
@@ -57,21 +57,21 @@
 
 **arch-test-adoption**
 
-- `ArchitectureTest` 采用 `ColaArchRules.recommended("io.yggdrasil.labs.midgard")`，覆盖 Domain 无框架依赖、Client 层约束、无循环依赖。
+- `ArchitectureTest` 采用 `ColaArchRules.recommended("io.yggdrasil.labs.midgard")`，覆盖 Domain 无框架依赖、Client 层约束、无循环依赖；保留现有五层规则，避免丢失 Start 访问保护。
 - 保留单元测试与 ArchUnit 架构规则；按需复用 Mimir 的纯测试工具，不采用依赖完整 Spring 上下文或外部数据库的测试基类。
-- starter-test 中的 ArchUnit 为 optional，不会传递，`archunit-junit5` 仍以 test 范围显式声明（版本由 BOM 管理）。
+- starter-test 中的 ArchUnit 为 optional，不会传递；2.4.0 BOM 仅管理 `archunit` 核心包，`archunit-junit5` 保留现有 test 范围与显式版本。不强制迁移单元测试基类。
 - 验收：Domain→Client、Domain 使用持久化注解两类最小违规夹具均被拒绝；现有合法代码通过。
 
 **release-hardening**
 
-- Dockerfile 改为 `RUN --mount=type=secret` 提供 Maven 认证，`build.sh`、`release.yml` 同步，不再使用含 Token 的 build-arg。
-- Release 仅在重发版本不低于 main 当前版本时回写 revision 和推送 `latest`；增加 `concurrency` 分组。
+- Dockerfile 改为 `RUN --mount=type=secret` 提供 Maven 认证，本地 Docker 命令与 `release.yml` 同步，不再使用含 Token 的 build-arg。
+- Release 在版本不低于 main 当前版本时安全回写 revision 并推进 `latest`；main 已恰好进入该版本下一 patch SNAPSHOT 时允许幂等恢复，不重复提交。已有更高 `latest` 阻止推进；所有 Release 共用并发组，版本策略及历史 tag 的可信控制入口见设计。
 - 验收：在 fork 中以标记 Token 构建，日志、各镜像层及导出缓存均不含标记；演练最新发布、旧 tag 重发、重复执行三种场景。
 
 **docs-consistency**
 
 - CI 增加 Markdown 链接与索引检查，失效链接使检查失败。
-- 增加数据库结构文档生成方式：在专用临时 MySQL 实例执行迁移后，从 `information_schema` 导出到 `docs/generated/db-schema.md`，记录生成命令；该生成流程不依赖项目集成测试或 Testcontainers。
+- 按版本顺序从 Start 模块的 Flyway SQL 离线生成 [数据库结构参考](../../generated/db-schema.md)。CI 检查生成内容的一致性，生成和验证均无需 MySQL 或 Testcontainers。
 - 技术债清单：关闭本版本满足关闭条件的条目，核对已登记的 TD-014（运行时配置与组件）及登记 TD-015（CO/Cmd/Qry 是否迁入 client 模块）。
 
 ## 独立交付
@@ -166,6 +166,42 @@
 - 四业务模块实际通过既有阈值；Client 无可计量实现，Start Application 被继承规则排除，不记为两者覆盖率达标。Adapter 指令比例变化包含删除本地 CorsConfig 的影响，不将其单独视为新增业务测试覆盖。
 - **依赖/制品/审查**：`./mvnw -o -B -ntp dependency:tree '-Dincludes=com.alibaba.cola:*'` 在全部 reactor 模块成功且无匹配组件（`/tmp/midgard-runtime-cola-tree.log`）。普通/exec JAR 无本地 XML/CorsConfig，exec 无 COLA JAR，保留 spring-aop/tx/jdbc；打包 YAML 与源码一致，container.xml 及其两个 include 资源可从 log starter 解析。独立审查未发现实质缺陷，综合 PASS（4.0/5）；文档链接、锚点及差异检查通过。
 - **待验收**：未启动完整应用或连接专用 MySQL，未核验真实 Bean 冲突、过滤器注册/顺序、冷启动日志/文件输出、真实客户 HTTP 和浏览器读取 X-Trace-Id；远端 CI、Asgard/Bifrost 消费亦未验证。按计划 T4 在获准的目标环境执行，可与 data-consistency 的运行验收共用环境，但分别判断结果。TD-014 保持开放，本批已分阶段本地提交，未推送。
+
+### arch-test-adoption（2026-11-30）
+
+- **实现范围**：`ArchitectureTest` 新增 Mimir 推荐组合，保留原五层、`consideringAllDependencies()` 和 Start 保护；新增 `ArchitectureRulesTest` 与六层测试夹具。直接求值项目实际规则字段，验证合法业务链/启动装配、Domain→Client、Client→App、真实 TableName 注解、Spring 类型、业务层→Start 与循环专属诊断；生产扫描实际包含四业务层且排除测试/夹具。无生产代码、POM、依赖版本或其他项目变更，不迁移测试基类。
+- **环境与 Red/Green**：基线 `af03830`，WSL、Temurin 17.0.21.1、Maven Wrapper 3.9.16、Mimir 2.4.0、ArchUnit 1.5.1。先以旧规则求值 Domain→Client 与真实持久化注解夹具，取得 **2 项预期断言失败、0 errors**；接入后核心集合 4 项通过，完整聚焦集合 **11 项通过**（9 项规则接线回归、2 项生产架构规则）。日志为 `/tmp/midgard-arch-red.log`、`/tmp/midgard-arch-core-green.log`、`/tmp/midgard-arch-focused.log`。
+- **完整本地门禁**：`./mvnw -o -B -ntp -Pprecheck clean verify` 与 `./mvnw -o -B -ntp -Pci clean verify` 均成功，无跳过测试或覆盖率参数。最终干净构建报告为 **18 套、322 项测试，0 失败、0 错误、0 跳过**，保留此前 312 项并增加 10 项；Spotless、Enforcer、覆盖率及 **24 份生产/测试 PMD/CPD XML** 均通过，无违规、重复或处理错误。日志为 `/tmp/midgard-arch-precheck-final.log`、`/tmp/midgard-arch-ci-final.log`。沙箱内首次预检被既有 App Mockito self-attach 初始化限制阻断，随后同一离线命令经沙箱外执行权限复验成功；未改 MockMaker 或添加 javaagent。
+- **覆盖率边界**：Domain 指令/分支 100%/100%，App 98.51%/91.18%，Adapter 91.18%/85.71%，Infrastructure 99.28%/98.39%，四业务模块通过既有阈值；Client 无可计量实现、Start Application 被继承规则排除。本次只补架构防回归，不将这些比例归因于新增业务测试覆盖。
+- **制品与审查**：普通、exec、sources 与 javadoc JAR 均不含新增测试/夹具。独立只读代码审查无实质发现，公共 policy 综合 PASS（4.0/5）；本地文档链接/锚点与差异检查通过。TD-013 的合法代码通过、两类核心违规拒绝及门禁关闭条件已满足，按本地证据关闭。
+- **交付边界**：本批随本次提交交付，未推送，远端 CI 未验证，不复用历史 PR 的成功结果。未启动 Spring 或访问真实数据库/外部服务；其他需求的运行、迁移、浏览器与消费验收保持各自边界，不随本项关闭。
+
+### release-hardening（2026-12-01）
+
+- **本地实现**：Docker三次Maven调用均采用required settings secret、显式`-s`与新repository cache id，删除凭据ARG、持久配置及代理回显；本地使用 Docker CLI 挂载外部 settings。发布候选构建和镜像构建两个 job 独立生成临时配置，Maven均显式使用配置，结束清理。
+- **版本与发布控制**：固定control/source SHA，校验正式版本、tag及main祖先关系；全Release共享queue。镜像先推版本tag，创建/更新Release保留原Latest身份，然后重读main与Docker/GitHub Latest较高版本，按advance/retry/historical策略决定共享推进。main正常快进推送，不自动rebase/pull/force；未知远端状态失败。各写入阶段前复核，记录阶段完成/失败，允许部分完成后的幂等恢复，不声称跨系统原子性。
+- **按用户决定收敛**：2026-12-01用户选择“保留XML/版本逻辑，远端操作复用gh、Git、Docker”。保留`maven_settings.py`和纯`release_policy.py`，编排由`release.sh`调用现有CLI，不保留自写Python HTTP/API客户端。本批最终涉及四份工作流：CI 负责并发控制和报告留存，Release Please 支持手动恢复版本提案，Create Tag 按合并 PR 补 Tag，Release 校验候选并协调镜像和版本推进。
+- **本地验证（测试文件清理前的历史结果）**：WSL、Python 3.14.10；本次实施的临时测试集合 **59项通过**，覆盖XML/代理/权限、凭据无argv/日志、含逗号/引号路径和信号清理、纯版本策略、单镜像与无序多平台元数据，以及gh/Git/Docker进程替身下的新版/旧版/重复/缺tag/非main祖先/移动tag/403/非快进/部分失败/skipDocker路径。日志`/tmp/midgard-release-final-tests.log`。旧无条件版本回写、凭据argv、取消清理及CSV路径取得过有意义的Red/Green；缺少jq导致的早期本地失败仅为环境发现，最终实现不依赖jq，不记为行为Red。
+- **独立审查**：凭据与发布编排分别完成独立只读审查；修复secret路径CSV转义、重复Git认证头、坏API响应字段的失败传播及默认平台variant兼容等发现，补齐部分成功日志。复核无剩余实质问题，公共policy综合PASS（4.0/5）；结论不替代真实Docker/远端验收。
+- **静态验证**：使用现有系统Python/PyYAML解析Release YAML，核对全局queue、所有checkout不持久化认证、各Maven settings与job依赖；14段内嵌Bash及build/release脚本语法、Python AST、文档链接/锚点、差异检查通过。本批不涉及Java逻辑/依赖，未重跑Java测试，也不把此前322项历史通过记成本批执行结果。actionlint、shellcheck当前不可用，未安装或声称通过。
+- **最终文件范围**：按用户2026-12-01要求删除本次新增的4个测试文件，只保留正式使用的maven_settings.py、release_policy.py及release.sh；使用指南已移除测试入口。上述59项是删除前的验证记录，不是当前仓库仍可运行的测试套件，正式脚本内容未因清理改变。
+- **CI 优化复验**：同一 PR 或分支取消过期普通 CI。发布候选先设置正式 revision，再执行完整 Maven 门禁；兼容版本见[工作流说明](../../../.github/Workflow.md)。本次在临时 1.3.0 候选副本执行离线 `-Pci clean verify`，322 项测试全部通过，生成 `start-1.3.0-exec.jar`。报告路径匹配 18 份 Surefire、5 份 JaCoCo、24 份 PMD/CPD XML。已核对失败传播和 7 天留存配置，远端上传与调度待验收。
+- **故障恢复**：Release Please 支持在 main 手工重跑。补 Tag 使用已合并发布 PR 的编号和提交，已有同提交 Tag 时输出同版本 Release 的恢复命令。恢复共享状态前核对 GHCR 版本镜像 digest。操作步骤见[故障恢复](../../../.github/Workflow.md#4-处理发布故障)。
+- **验收未完成**：WSL Docker Desktop shim仍提示当前发行版未启用Docker，未启动/修改环境；未执行真实构建、依赖认证、日志/层/config/provenance/导出缓存/repository mount/runner cache标记检查，也未执行fork发布、并发、tag漂移或恢复演练。本批已本地提交 8f4a044，远端 CI 与发布演练待验收，TD-007/008 保持开放。T5须在可用专用环境及明确fork/发布操作授权下执行；本地进程替身不作为真实远端证据。
+
+### Release CodeQL 修复（2026-12-02）
+
+- **范围**：修复PR #109发布工作流中的候选检出/执行边界及Docker action浮动版本。宿主只运行固定控制代码；候选源码由固定SHA归档为数据，Maven在无宿主Git/home/Docker socket、Actions令牌或共享Maven缓存的独立容器内运行，仅挂载依赖读取settings。构建门禁和三个原始提交的历史恢复例外保持原策略。
+- **产物边界**：宿主拒绝归档及JAR/XML路径中的链接、越界和特殊文件；检查唯一exec JAR的Main-Class，以同次artifact ID和SHA-256固定。发布job用可信Dockerfile的release阶段复制该JAR，保持原运行用户/启动参数和amd64、arm64平台，不重复运行候选Maven或提供写权限Maven凭据。默认本地多阶段构建入口保持原流程；运行镜像cache scope切到release-runtime-v2，未清理旧cache。
+- **本地验证**：WSL、系统Python 3.12/PyYAML 6.0.1；临时回归20项通过（`/tmp/midgard-release-security-tests.log`），覆盖文件/报告链接拒绝、JAR清单与摘要、Docker参数/环境/清理、正常及历史门禁、失败传播、权限与同次产物传递，并以当前及三个历史tag实际Git归档验证源码兼容、历史CHANGELOG按固定blob读取。YAML、全部12段内嵌Shell及发布Shell语法、Python AST、文档链接和差异检查通过；四个Docker action六处引用固定官方发布对应完整SHA，新增download-artifact也固定官方SHA。
+- **未覆盖**：Docker Desktop当前未对该WSL启用，未更改环境；临时Docker替身只验证调用和门禁，不证明真实容器隔离/清理、依赖认证、BuildKit阶段裁剪、层/缓存或远端发布成功。actionlint/CodeQL本地未提供，远端CodeQL/CI及fork恢复演练仍待验证。未提交、推送或触发任何远端写入；TD-007/008验收范围继续开放。
+
+### docs-consistency（2026-12-01）
+
+- 修正 README 中尚未接入的中间件、启动命令及分层说明，核对实际提交与遗留技术债。前后端共享规则仍以 [HTTP 契约](../../design-docs/arch-api-contract.md) 为准。
+- CI 接入当前本仓 Markdown 链接、片段与索引检查。使用本地同级 Asgard 检出额外核对跨仓引用；临时负例覆盖断链、片段和需求登记遗漏。远端 CI 尚未执行。
+- 快速开始从外部 `config/` 加载本地配置，Start 资源打包同时排除旧位置的 `application-local.yml`。在临时副本使用无敏感信息的配置执行离线 Maven 打包，薄 JAR、exec、sources 和 javadoc JAR 均未包含该文件，exec JAR 保留配置示例。
+- 数据库结构从 Start 的 V1/V2 SQL 离线生成，包含 10 个字段及 3 项主键/索引。日常文档校验无需 MySQL、Docker 或 Testcontainers。TD-001/002 按文档范围关闭，TD-014 保留运行验收，TD-015 登记为待评估。
 
 ## 风险与遗留债务
 

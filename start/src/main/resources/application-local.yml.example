@@ -1,5 +1,5 @@
 # 本地开发配置示例
-# 使用方式：cp application-local.yml.example application-local.yml
+# 从仓库根目录复制到 config/application-local.yml，启动方式见 README。
 # 然后根据本地环境修改配置
 
 spring:

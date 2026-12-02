@@ -10,7 +10,6 @@
 # Maven
 target/
 */target/
-!start/target/*.jar
 
 # Logs
 *.log
@@ -28,3 +27,23 @@ docker-compose*.yml
 # Docs
 *.md
 LICENSE
+
+# 构建凭据与本地配置，真实 settings 必须始终位于 context 外
+**/application-local.yml
+.m2/
+.aws/
+.ssh/
+.gnupg/
+.codex/
+.secrets/
+secrets/
+.env
+.env.*
+settings.xml
+settings-*.xml
+*.settings.xml
+
+# 发布控制脚本和 Python 验证产物不属于应用源码
+.github/
+__pycache__/
+*.pyc

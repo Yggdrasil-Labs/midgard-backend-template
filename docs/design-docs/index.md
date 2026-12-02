@@ -6,7 +6,7 @@
 
 | 主题 | 状态 | 适用范围 | 路径 |
 | --- | --- | --- | --- |
-| HTTP API 响应与错误契约 | draft | Midgard 对外 HTTP 接口及 Asgard 消费方 | [arch-api-contract.md](arch-api-contract.md) |
+| HTTP API 响应与错误契约 | verified | Customer 接口及 Asgard 隔离消费已核实，真实 HTTP 联调待验收 | [arch-api-contract.md](arch-api-contract.md) |
 
 工程原则见[工程信条](../standards/core-beliefs.md)，文档组织与维护见[文档治理](../standards/documentation-governance.md)。单个需求的设计放在所属版本需求目录；日常规则调整和治理过程说明不作为本目录的设计条目。
 

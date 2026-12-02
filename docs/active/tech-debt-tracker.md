@@ -1,5 +1,5 @@
 ---
-updated: 2026-11-28
+updated: 2026-12-01
 ---
 
 # Tech Debt Tracker
@@ -15,7 +15,7 @@ updated: 2026-11-28
 
 ## 状态总览
 
-当前 **11 项开放（6 项 P1、5 项 P2）、1 项待验证、2 项关闭**。没有证据充分的 P0 事项。
+当前 **8 项开放（6 项 P1、2 项 P2）、1 项待验证、1 项待评估、5 项关闭**。没有证据充分的 P0 事项。
 
 - **P1**：存在明确功能缺口、数据一致性或构建发布风险，优先处理。
 - **P2**：主要增加维护成本或削弱防回归保障，可排在 P1 之后。
@@ -24,17 +24,15 @@ updated: 2026-11-28
 | ID | 优先级 | 状态 | 主题 | 处理边界 |
 | --- | --- | --- | --- | --- |
 | TD-006 | P1 | 开放（本地验证通过，待 CI 验收） | 质量门禁入口与签名职责混杂 | 后端构建 / Mimir Parent |
-| TD-007 | P1 | 开放 | 构建凭据写入 builder 层及缓存风险 | Dockerfile / build.sh / Release |
+| TD-007 | P1 | 开放 | 构建凭据写入 builder 层及缓存风险 | Dockerfile / Release |
 | TD-008 | P1 | 开放 | 旧版本重发可能倒退 main 版本及 latest 镜像 | Release |
 | TD-005 | P1 | 开放 | 并发更新可能假成功或覆盖其他修改 | App / Repository / 数据库 |
 | TD-009 | P1 | 开放（后端已实现，待跨项目验收） | 前后端错误响应契约不一致 | Midgard / Asgard 协同 |
 | TD-010 | P1 | 开放 | 输入长度与数据库约束不一致 | 请求 / 应用与领域入口 / 持久化 |
-| TD-001 | P2 | 开放 | 文档事实漂移且缺少一致性检查 | 文档 / CI |
-| TD-002 | P2 | 开放 | 数据库结构参考文档缺失 | 数据源 / 生成流程 |
 | TD-012 | P2 | 开放（副本已清理，待验收） | 数据库迁移脚本有两份手工副本 | 数据库迁移 / 构建 |
-| TD-013 | P2 | 开放 | 架构测试未覆盖部分已声明边界 | ArchitectureTest |
 | TD-014 | P2 | 开放（本地已实现，待运行验收） | 运行时配置与组件未收敛到 Mimir | 日志 / CORS / COLA 组件 / Bean 装配 |
 | TD-011 | 待定 | 待验证 | 两个全局异常 Advice 的职责与顺序未核验 | Adapter / Mimir Exception Starter |
+| TD-015 | 待定 | 待评估 | CO/Cmd/Qry 的契约归属 | App / Client |
 
 ## 优先处理项
 
@@ -54,19 +52,23 @@ updated: 2026-11-28
 
 ### TD-007：构建凭据写入 builder 层及缓存风险
 
-**证据与影响**：[Dockerfile](../../Dockerfile) 通过 `ARG GITHUB_TOKEN` 将认证信息写入普通构建层的 `/root/.m2/settings.xml`；[build.sh](../../build.sh) 与 [Release](../../.github/workflows/release.yml) 均沿用 build arg，Release 还导出 `cache-to: type=gha,mode=max`。认证材料可能随 builder 层和缓存留存。
+**历史证据与影响**：加固前的 Dockerfile 通过 `ARG GITHUB_TOKEN` 将认证信息写入普通构建层的 `/root/.m2/settings.xml`；当时的本地构建脚本与 Release 均沿用 build arg，Release 还导出 `cache-to: type=gha,mode=max`。认证材料可能随 builder 层和缓存留存。
 
-**下一步与关闭条件**：用 BuildKit secret mount 临时提供 Maven 认证配置，同步调整脚本和工作流。用专用测试标记验证日志、构建层、导出缓存及最终镜像均不包含标记，且依赖解析成功。
+**下一步与关闭条件**：本地构建与 Release 已改用 BuildKit secret mount。用专用测试标记验证日志、构建层、导出缓存及最终镜像均不包含标记，且依赖解析成功。
 
 **证据边界**：本轮仅核对源码，未证实实际泄露；最终运行阶段只复制 JAR，不能推断最终运行镜像必然包含 Token。
 
+**实施归属**：[1.3.0 release-hardening](1.3.0/release-hardening/plan.md) 已完成本地 Maven settings secret、上下文与缓存隔离及脚本回归；真实认证/层与缓存标记验收未执行，本条保持开放，实际交付统一见[版本记录](1.3.0/release.md)。
+
 ### TD-008：旧版本重发可能倒退 main 版本及 latest 镜像
 
-**证据与影响**：[Release](../../.github/workflows/release.yml) 支持手动指定旧 tag，随后仍根据该 tag 的 patch + 1 覆盖 main 的 `revision`，没有比较当前开发版本；Docker metadata 还无条件生成 `latest`，且缺少共享版本状态的并发协调。
+**加固前的行为**：旧发布流程根据所选 tag 的 patch + 1 回写 main 的 `revision`，无条件生成 Docker `latest`，跨版本运行会争用共享状态。
 
-例如 main 已为 `1.4.0-SNAPSHOT`，重发 `1.2.0` 会尝试写入 `1.2.1-SNAPSHOT`，并可能将 `latest` 指向旧镜像。实际执行还受权限及分支保护影响，本轮未触发发布。
+在旧流程中，例如 main 已为 `1.4.0-SNAPSHOT`，重发 `1.2.0` 会尝试写入 `1.2.1-SNAPSHOT`，并可能将 `latest` 指向旧镜像。实际执行还受权限及分支保护影响，本轮未触发发布。
 
 **下一步与关闭条件**：隔离旧版重发与当前版本推进，对 main 及 latest 增加版本单调性、条件更新和并发协调。验证最新发布、旧 tag 重发、重复执行及并行发布；旧版重发不改 main/latest，重复执行不产生多余版本提交。
+
+**实施归属**：[1.3.0 release-hardening](1.3.0/release-hardening/plan.md) 已完成本地正式版本校验、跨版本串行、幂等恢复与安全共享状态推进；历史 tag 从升级后的 main 手动入口重发。纯策略与CLI进程替身通过，真实fork发布演练未执行，本条保持开放，实际结果见[版本记录](1.3.0/release.md#release-hardening2026-12-01)。
 
 ### TD-005：并发更新可能假成功或覆盖其他修改
 
@@ -104,15 +106,11 @@ updated: 2026-11-28
 
 ### TD-001：文档事实漂移且缺少一致性检查
 
-**证据与进展**：此前 [DOMAINS](../DOMAINS.md) 将尚不存在的 client 契约 DTO、App CmdExe/QryExe 标为完成，旧评分卡也误称 db-schema 是占位文件。2026-10-24 的文件约束与项目纪律优化已纠正实现状态、淘汰陈旧评分卡，并补充文档总索引、文件归属和维护规则；当前规则由[文档治理](../standards/documentation-governance.md)及[开发指南](../engineering/development.md)维护。原记录中的持续自动检查缺口未在本轮处理；本轮未复核 CI，本条保持开放。
-
-**下一步与关闭条件**：补齐最小链接/索引检查，持续核对文档状态；语义需结合源码人工复核，不能仅依赖 Markdown lint。所有当前文档中的“已实现”应能定位到实际代码，新增失效链接应被检查拒绝。本轮局部文档验证不等于已有持续自动检查。
+README 已按 Start POM 和应用配置核准 Customer 模板的能力。CI 与本地通过 [check-docs.py](../../scripts/check-docs.py) 检查当前文档链接、片段、索引可达性及需求登记；断链、错锚点和未登记需求在本地验证中均返回失败。已按本地证据关闭，远端 CI 待运行。
 
 ### TD-002：数据库结构参考文档缺失
 
-**证据与进展**：数据库结构参考文档仍不存在，Customer 迁移和 DO 已存在。原有虚列产物的空索引已移除，[文档治理](../standards/documentation-governance.md#生成文档)明确有实际产物后才登记；本轮尚未实现生成方式，本条保持开放。
-
-**下一步与关闭条件**：在 TD-012 明确迁移来源后，由实际生效的迁移生成表、字段、约束及索引说明，记录生成命令并可重复生成。不得手工补一个长期漂移的 schema 副本；生成结果应与迁移一致。
+[结构参考](../generated/db-schema.md) 由 [export-db-schema.py](../../scripts/export-db-schema.py) 按顺序读取唯一 Flyway SQL 源生成。覆盖 V2 后 Customer 的字段、默认值、主键和索引。CI 以 `--check` 检查漂移，已按文档交付范围关闭。TD-012 的实际迁移验收单独跟踪。
 
 ### TD-012：数据库迁移脚本有两份手工副本
 
@@ -124,9 +122,11 @@ updated: 2026-11-28
 
 ### TD-013：架构测试未覆盖部分已声明边界
 
-**证据与影响**：[ARCHITECTURE](../../ARCHITECTURE.md) 明确禁止 Domain 依赖 client 或数据库映射；[ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java) 仅定义 Start、Adapter、App、Domain、Infrastructure 五层，未将 Client 作为被约束目标，也没有校验 Domain 的持久化注解或框架依赖。因此现有层间测试不能完整执行这些约束。
+**接入推荐规则前的缺口**：[ARCHITECTURE](../../ARCHITECTURE.md) 明确禁止 Domain 依赖 client 或数据库映射；[ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java) 仅定义 Start、Adapter、App、Domain、Infrastructure 五层，未将 Client 作为被约束目标，也没有校验 Domain 的持久化注解或框架依赖。当时的层间测试因此无法完整执行这些约束。
 
-**下一步与关闭条件**：为已声明但未覆盖的边界增加针对性规则；用最小违规夹具分别证明 Domain→Client 和持久化映射注解能被拒绝，同时当前合法代码仍通过。此项描述的是防回归缺口，不代表当前 Domain 已存在违规。
+**原关闭条件**：为已声明但未覆盖的边界增加针对性规则；用最小违规夹具分别证明 Domain→Client 和持久化映射注解能被拒绝，同时当前合法代码仍通过。此项描述的是防回归缺口，不代表当前 Domain 已存在违规。
+
+**实施与关闭（2026-11-30）**：[1.3.0 arch-test-adoption](1.3.0/arch-test-adoption/plan.md) 已接入 Mimir 推荐组合并保留原 Start/五层保护。Domain→Client、真实持久化注解负例已取得 Red/Green，合法控制组、实际生产扫描及其他隔离回归通过；完整本地 precheck/ci 门禁、独立代码审查与制品隔离检查通过，满足本条关闭条件，状态为已关闭。实际命令、计数与环境集中见[版本记录](1.3.0/release.md#arch-test-adoption2026-11-30)。本批随本次提交交付，未推送，远端 CI 未验证；此项只证明架构防回归，不证明完整应用或数据库运行行为。
 
 ### TD-014：运行时配置与组件未收敛到 Mimir
 
@@ -148,20 +148,25 @@ updated: 2026-11-28
 
 **下一步与判定标准**：按需人工启动应用记录实际 Handler 与响应，核验自动配置及协议错误；不新增集成测试。只有取得实际运行证据后关闭自动装配疑点，不能把显式 standalone 装配或移除本地源码当作运行时注册结果。
 
+### TD-015：CO/Cmd/Qry 的契约归属
+
+Customer 的命令、查询和视图目前由 App 维护，Client 只保留包声明。1.3.0 沿用该归属。出现实际跨服务消费者时，再评估哪些字段构成对外契约、是否需要迁入 Client，以及调用方的兼容成本。当前层级见[领域说明](../DOMAINS.md#各层实现状态)。
+
 ## 已关闭项
 
 | ID | 关闭日期 | 主题 | 关闭依据与边界 |
 | --- | --- | --- | --- |
+| TD-001 | 2026-12-01 | 文档事实漂移且缺少一致性检查 | [文档一致性](1.3.0/release.md#docs-consistency2026-12-01)已核对现行说明，CI 已接入本地验证过的检查入口。 |
+| TD-002 | 2026-12-01 | 数据库结构参考文档缺失 | [结构参考](../generated/db-schema.md)可离线重建并检查。 |
 | TD-003 | 2026-10-23 | 模板业务示例不足 | 当时 Customer 已具备 Domain/App/Infrastructure/Adapter 完整链路，历史 CustomerApiIT 提供 CRUD 样例；该集成测试现已按用户要求移除，Bifrost 示例不在本次清理范围。保留原关闭事实，不代表运行验收通过。 |
 | TD-004 | 2026-06-07 | 前端相关文档仍为占位 | 沿用原关闭日期；本轮确认 FRONTEND.md 已不存在。 |
+| TD-013 | 2026-11-30 | 架构测试未覆盖部分已声明边界 | 推荐组合、原 Start 保护、违规夹具与合法生产扫描通过；完整本地门禁及独立审查通过，详见[版本记录](1.3.0/release.md#arch-test-adoption2026-11-30)。本批远端 CI 未验证，不延伸至运行环境验收。 |
 
 ## 建议处理顺序
 
-1. **先建立可信验证入口：TD-006。** 评估现有 precheck，明确单测、容器集成、覆盖率、格式和签名边界。
-2. **发布侧可独立推进 TD-007、TD-008。** 真实发布前验收凭据留存及版本单调性，不能用本地编译结果替代。
-3. **接口侧先核查 TD-011，并协同处理 TD-009、TD-010。** 异常处理器选择会影响错误契约的运行验证。
-4. **处理 TD-005。** 先约定并发写入语义，再用真实数据库稳定验证。
-5. **完成 TD-012 的迁移验收后推进 TD-002，以及 TD-001、TD-013。** 迁移来源已收敛，结构文档应由该唯一来源生成，避免继续维护重复事实。
+1. TD-006 等待当前 CI 运行证据。TD-007、TD-008 按发布计划在专用环境核验。
+2. TD-005、TD-009、TD-010、TD-011、TD-012、TD-014 按各条目的运行或消费边界核验；模板测试继续使用单元、standalone 与架构测试。
+3. TD-015 留待出现跨服务消费者时评估。
 
 ## 复核与关闭规则
 
