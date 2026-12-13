@@ -75,7 +75,8 @@ public class CustomerAppServiceImpl implements CustomerAppService {
         if (cmd.getName() != null) customer.setName(cmd.getName());
         if (cmd.getEmail() != null) {
             if (!cmd.getEmail().equals(customer.getEmail())
-                    && customerRepository.existsByEmail(cmd.getEmail())) {
+                    && customerRepository.existsByEmailExcludingId(
+                            cmd.getEmail(), customer.getId())) {
                 throw BizException.fromError(CustomerErrorCode.EMAIL_ALREADY_EXISTS);
             }
             customer.setEmail(cmd.getEmail());

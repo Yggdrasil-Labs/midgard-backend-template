@@ -1,6 +1,7 @@
 package io.yggdrasil.labs.midgard.adapter.web.customer.convertor;
 
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 import org.mapstruct.factory.Mappers;
 
 import io.yggdrasil.labs.midgard.adapter.web.customer.dto.CreateCustomerRequest;
@@ -18,5 +19,6 @@ public interface CustomerWebConvertor {
     CreateCustomerCmd toCmd(CreateCustomerRequest request);
 
     /** 将更新客户请求转换为应用层命令。 */
+    @Mapping(target = "id", ignore = true)
     UpdateCustomerCmd toCmd(UpdateCustomerRequest request);
 }

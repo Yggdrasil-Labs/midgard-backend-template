@@ -4,7 +4,7 @@ status: verified
 owner: ""
 tags: [api, contract, mimir, error-code]
 created: 2026-11-11
-updated: 2026-12-01
+updated: 2026-12-12
 verified: 2026-12-01
 ---
 
@@ -12,7 +12,7 @@ verified: 2026-12-01
 
 ## 技术问题与约束
 
-1.3.0 的 Customer HTTP 接口统一返回 Mimir `R`，Asgard 按 `code` 判定业务结果。这里的 verified 覆盖 Controller 源码、standalone 响应和前端样例消费；完整应用的异常处理器装配及真实 HTTP 联调仍待验收。
+1.3.0 的 Customer HTTP 接口统一返回 Mimir `R`，Asgard 按 `code` 判定业务结果。本地证据覆盖 Controller 源码、standalone 响应和前端样例消费；完整应用的异常处理器装配及真实 HTTP 联调仍待运行环境验收，状态见[版本记录](../active/1.3.0/release.md)。
 
 迁移前，Midgard 有以下三种响应形态，当时的 Asgard 只能正确消费其中一种（TD-009、TD-011）。
 
@@ -131,7 +131,7 @@ CustomerCO 字段为 `id:number,name:string,email:string,phone:string|null,statu
 - `traceId` 由 Mimir `ResponseBodyEnhancer` 填充，与 `X-Trace-Id` 响应头一致。
 - ID 以数字输出，保持 `mimir.boot.web.serialization.write-large-integers-as-string` 为默认的 `false`。若改用 `ASSIGN_ID` 等可能超出 JS 安全整数的策略，应对 ID 字段统一显式按字符串序列化，而不依赖按值切换类型的全局开关。
 - 删除本地 `GlobalExceptionHandler` 与 `ErrorResponse`，异常处理只保留 Mimir Handler。
-- 邮箱预查及可识别的 MySQL `idx_email` 唯一键冲突均映射为 `21001`。删除本地 Advice 前，将定向翻译移至 Infrastructure save/update 边界；其他索引或未知数据库异常不得误报邮箱重复，不向客户端暴露 SQL 或底层异常消息。
+- 更新邮箱时预查排除当前客户 ID，由数据库比较其他客户的邮箱。邮箱预查及可识别的 MySQL `idx_email` 唯一键冲突均映射为 `21001`。删除本地 Advice 前，将定向翻译移至 Infrastructure save/update 边界；其他索引或未知数据库异常不得误报邮箱重复，不向客户端暴露 SQL 或底层异常消息。
 
 ## 影响范围与兼容性
 
@@ -139,6 +139,13 @@ CustomerCO 字段为 `id:number,name:string,email:string,phone:string|null,statu
 - **Asgard**：请求拦截器、API 类型、Customer 页面分页与表单错误处理，见 Asgard 1.3.0 `api-contract-r`。
 - **Bifrost**：现有 Customer CRUD spec 依赖旧契约，1.3.0 后将失败，由后续 E2E 迭代跟进。
 - 这是不兼容的公共契约变更，基于本模板派生的项目升级时需同步前端。
+
+### 1.3.0 升级与迁移
+
+- 新版 Customer 表需要执行 Start 唯一迁移源中的 V2。已有 V1 数据库升级前先停写，并核对实际表结构符合 V1 前置条件；再部署新版并执行 V2/Flyway 校验。不要修改已发布的 V1，也不要在业务库执行 Flyway clean/repair。空库按 V1、V2 顺序初始化。
+- 更新请求现在必须携带读取时的整数 `version`；客户端应保存详情/列表返回的版本并随 PUT 提交。旧客户端省略 version 会收到 HTTP 400，已读旧版本更新会收到业务冲突 `21002`；升级时应协调前后端切换，避免旧实例继续写入。
+- R 信封及分页参数也有不兼容变更：响应由 `code/message/data/...` 组成，列表使用 `pageIndex/pageSize` 和嵌套 `PageResult`。旧分页 `page/size` 不提供别名兼容。派生项目须同步处理前端类型、错误分支、分页和表单版本后再恢复流量。
+- 以上停写、迁移、部署和 HTTP/消费者检查属于使用模板升级时的运行验收，不是模板版本发布的前置；TD-005、TD-009、TD-011、TD-012 的剩余证据边界见[技术债清单](../active/tech-debt-tracker.md)。
 
 ## 验证依据
 

@@ -124,4 +124,13 @@ public class CustomerRepositoryImpl implements CustomerRepository {
                         new LambdaQueryWrapper<CustomerDO>().eq(CustomerDO::getEmail, email))
                 > 0;
     }
+
+    @Override
+    public boolean existsByEmailExcludingId(String email, Long excludedCustomerId) {
+        return customerMapper.selectCount(
+                        new LambdaQueryWrapper<CustomerDO>()
+                                .eq(CustomerDO::getEmail, email)
+                                .ne(CustomerDO::getId, excludedCustomerId))
+                > 0;
+    }
 }

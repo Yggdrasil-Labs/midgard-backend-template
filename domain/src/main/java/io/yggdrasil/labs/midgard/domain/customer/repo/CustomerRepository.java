@@ -34,4 +34,7 @@ public interface CustomerRepository {
 
     /** 判断指定邮箱是否已被客户使用。 */
     boolean existsByEmail(String email);
+
+    /** 按持久化层的邮箱比较规则判断是否被其他客户使用，排除指定客户。 */
+    boolean existsByEmailExcludingId(String email, Long excludedCustomerId);
 }
