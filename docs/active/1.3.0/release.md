@@ -3,7 +3,7 @@
 ## 版本摘要
 
 - **版本**：1.3.0
-- **状态**：实施中（升级门禁、error-contract-r、data-consistency、mimir-runtime-adoption 与 arch-test-adoption 已实现且本地门禁通过；真实数据库/应用、浏览器与本批远端 CI 验收另计，release-hardening 本地实现已完成、待容器及fork验收，docs-consistency 已本地实现）
+- **状态**：本地收尾验证通过，待远端 CI 和发布。模板发布无需生产数据库或域名。部署环境另验 MySQL/Flyway、启动及 HTTP 消费。容器、缓存和 fork 发布演练仍待验收。
 - **目标**：围绕消除技术债提升项目质量（文档、架构、测试、构建脚本、基础能力），以 Mimir Boot 2.4.0 能力替换本地重复实现。
 - **前置条件**：Mimir Boot 2.4.0 已正式发布（2026-11-20 已核实 Release、发布流水线及 Central 主要制品可下载）。本版本所有需求以 2.4.0 正式版能力为准；本项目非容器门禁已验证，完整应用与数据库集成仍待验收。
 - **跨项目协同**：Asgard 前端同步建立 1.3.0，对接本版本的 API 契约；契约规则见 [HTTP API 响应与错误契约](../../design-docs/arch-api-contract.md)。
@@ -14,13 +14,13 @@
 
 | 需求 | 路径 | 简述 | 关联 TD | 依赖 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| mimir-upgrade-gates | [实施方案](mimir-upgrade-gates/plan.md) | 升级 Mimir 2.4.0；采用 parent 的 precheck/ci profile 与 PMD/CPD；项目仅维护单元/架构测试；CI 执行 `-Pci verify` | TD-006 | Mimir 2.4.0（已满足） | 已实现；集成测试范围已取消，清理后本地复验见下文，远端 CI 待验收 |
+| mimir-upgrade-gates | [实施方案](mimir-upgrade-gates/plan.md) | 升级 Mimir 2.4.0；采用 parent 的 precheck/ci profile 与 PMD/CPD；项目仅维护单元/架构测试；CI 执行 `-Pci verify` | TD-006 | Mimir 2.4.0（已满足） | 已实现，main 基线 CI 通过，TD-006 已关闭 |
 | error-contract-r | [实施计划](error-contract-r/plan.md) | 按 API 契约统一为 Mimir `R`；领域错误码枚举；删除本地 Advice 与 `ErrorResponse`；结构化校验详情；补齐长度校验 | TD-009、TD-010、TD-011 | mimir-upgrade-gates（本地已实现） | 已实现，已本地提交为 56a8716；本地完整门禁通过，运行环境及跨项目证据另计 |
 | data-consistency | [需求约定](data-consistency/spec.md) · [设计](data-consistency/design.md) · [实施计划](data-consistency/plan.md) | V2 迁移（`version`、审计字段改为 Mimir 命名）；乐观锁与影响行数检查；`AuditorProvider` 示例；分页单次查询；真实 MySQL 迁移验收 | TD-005、TD-012 | error-contract-r | 已实现，已本地提交为 7ec180b；本地完整门禁与独立代码审查通过，真实数据库/应用验收待补 |
 | mimir-runtime-adoption | [需求约定](mimir-runtime-adoption/spec.md) · [设计](mimir-runtime-adoption/design.md) · [实施计划](mimir-runtime-adoption/plan.md) | 显式采用 Mimir 控制台日志预设；移除 COLA 组件与扫描；关闭 Bean 覆盖；开发 CORS 使用明确来源并暴露 `X-Trace-Id` | TD-014 | mimir-upgrade-gates、error-contract-r（本地已满足） | 已实现，已本地提交为 5065183；本地完整门禁与独立代码审查通过，真实运行验收待补 |
 | arch-test-adoption | [实施方案](arch-test-adoption/plan.md) | 架构测试接入 `ColaArchRules` 并保留 Start 保护；最小违规夹具证明规则生效 | TD-013 | mimir-upgrade-gates | 已实现，已本地提交 04a9492；本地完整门禁与独立代码审查通过，TD-013 已关闭，本批远端 CI 未验证 |
 | release-hardening | [需求约定](release-hardening/spec.md) · [设计](release-hardening/design.md) · [实施计划](release-hardening/plan.md) | 构建凭据改用 BuildKit secret；Release 增加版本单调与并发协调；fork 演练验收 | TD-007、TD-008 | 无 | 本地已实现，单元与静态检查通过；Docker/认证/层与缓存/fork验收待补，TD 保持开放，已本地提交 8f4a044 |
-| docs-consistency | [实施计划](docs-consistency/plan.md) | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 已本地完成；文档及离线生成检查通过，CI 配置待远端运行 |
+| docs-consistency | [实施计划](docs-consistency/plan.md) | 文档链接与索引检查接入 CI；由迁移生成数据库结构文档；同步技术债清单 | TD-001、TD-002 | data-consistency | 本地与 main 基线 CI 的文档及离线生成检查通过 |
 
 推荐顺序：mimir-upgrade-gates → error-contract-r → data-consistency；mimir-runtime-adoption、arch-test-adoption 在升级后并行（前者的 COLA 依赖清理放在 error-contract-r 之后）；release-hardening 可随时插入；docs-consistency 收尾。
 
@@ -202,6 +202,12 @@
 - CI 接入当前本仓 Markdown 链接、片段与索引检查。使用本地同级 Asgard 检出额外核对跨仓引用；临时负例覆盖断链、片段和需求登记遗漏。远端 CI 尚未执行。
 - 快速开始从外部 `config/` 加载本地配置，Start 资源打包同时排除旧位置的 `application-local.yml`。在临时副本使用无敏感信息的配置执行离线 Maven 打包，薄 JAR、exec、sources 和 javadoc JAR 均未包含该文件，exec JAR 保留配置示例。
 - 数据库结构从 Start 的 V1/V2 SQL 离线生成，包含 10 个字段及 3 项主键/索引。日常文档校验无需 MySQL、Docker 或 Testcontainers。TD-001/002 按文档范围关闭，TD-014 保留运行验收，TD-015 登记为待评估。
+
+### 发布收尾（2026-12-12）
+
+- 更新邮箱时按数据库比较规则排除当前客户，保留创建查重、旧版优先返回 `21002` 和唯一索引冲突兜底。MapStruct 显式忽略创建时的 id、status、version 和更新时由路径提供的 id。
+- JDK 17、Maven Wrapper 3.10.3 在临时源码副本离线执行 `-Pprecheck clean verify` 和 `-Pci clean verify`，各 329 项测试通过，无失败、错误或跳过。两处未映射警告均已消除。仓储用例检查 SQL 条件与绑定参数，实际 MySQL 比较与并发行为仍待环境验证。
+- [main 基线 5b61b61](https://github.com/Yggdrasil-Labs/midgard-backend-template/actions/runs/48796908717) 的 CI 通过（322 项，无跳过），CodeQL 通过。[版本 PR #55](https://github.com/Yggdrasil-Labs/midgard-backend-template/pull/55) 文件为 1.3.0，标题仍为 1.2.1，CI 待批准。两者均未包含本轮本地修改。
 
 ## 风险与遗留债务
 

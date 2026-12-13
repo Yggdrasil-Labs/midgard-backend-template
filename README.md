@@ -19,7 +19,7 @@ mkdir -p config
 cp -n start/src/main/resources/application-local.yml.example config/application-local.yml
 ```
 
-打包并启动服务。Start 模块从 classpath 加载 Flyway 迁移，启动后可访问 `http://localhost:8081/actuator/health` 和 `http://localhost:8081/swagger-ui.html`。
+打包并启动服务。Start 模块从 classpath 加载 Flyway 迁移，启动需要可连接的 MySQL；启动后可访问 `http://localhost:8081/actuator/health` 和 `http://localhost:8081/swagger-ui.html`。该步骤是使用模板的部署/运行流程，不是模板版本发布的前置条件。
 
 ```bash
 ./mvnw -B -ntp -pl start -am clean package -DskipTests
@@ -100,6 +100,8 @@ docker build --secret "id=maven_settings,src=../settings.xml" -t my-service:loca
 ```
 
 历史版本重发须从已升级的 main 手动调用 Release，发布中断后的操作见[故障恢复](.github/Workflow.md#4-处理发布故障)。本地单测不证明镜像层/缓存无泄漏或远端发布成功；这些需专用Docker环境与获准的fork演练。
+
+CI 负责源码与质量门禁；Release 负责固定候选、构建并发布版本制品/镜像。模板版本发布不要求连接生产 MySQL、Flyway 实迁或配置生产域名。使用模板部署服务时，目标环境的数据库迁移、应用启动、HTTP 联调与域名配置须单独验收；当前 1.3.0 Customer 契约与升级步骤见[API 契约](docs/design-docs/arch-api-contract.md#影响范围与兼容性)。
 
 ## 提交规范
 
