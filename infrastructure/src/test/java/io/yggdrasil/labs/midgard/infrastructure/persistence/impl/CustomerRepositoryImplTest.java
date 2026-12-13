@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -401,6 +402,27 @@ class CustomerRepositoryImplTest {
                 .contains("lin@example.com");
         assertThat(queryCaptor.getAllValues().get(1).getParamNameValuePairs().values())
                 .contains("missing@example.com");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Z@example.com, 0, false",
+        "z@EXAMPLE.COM, 0, false",
+        "taken@example.com, 1, true",
+        "TAKEN@example.com, 1, true"
+    })
+    void existsByEmailExcludingId_comparesEmailInDatabaseAndExcludesCurrentCustomer(
+            String email, long matches, boolean expected) {
+        when(customerMapper.selectCount(any(LambdaQueryWrapper.class))).thenReturn(matches);
+
+        assertThat(repository.existsByEmailExcludingId(email, 8L)).isEqualTo(expected);
+
+        ArgumentCaptor<LambdaQueryWrapper<CustomerDO>> queryCaptor =
+                ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(customerMapper).selectCount(queryCaptor.capture());
+        assertThat(queryCaptor.getValue().getSqlSegment()).contains("email =", "AND id <>");
+        assertThat(queryCaptor.getValue().getParamNameValuePairs().values())
+                .containsExactlyInAnyOrder(email, 8L);
     }
 
     private static Customer customer(Long id, String name, String email, CustomerStatus status) {

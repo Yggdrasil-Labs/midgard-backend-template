@@ -1,5 +1,6 @@
 package io.yggdrasil.labs.midgard.app.customer.application;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -214,6 +215,7 @@ class CustomerAppServiceImplTest {
         assertEquals("13800000000", existing.getPhone());
         assertEquals(3, existing.getVersion());
         verify(customerRepository, never()).existsByEmail(any());
+        verify(customerRepository, never()).existsByEmailExcludingId(any(), any());
         verify(customerRepository, never()).update(any());
     }
 
@@ -250,7 +252,7 @@ class CustomerAppServiceImplTest {
         assertEquals("13900000000", result.getPhone());
         assertEquals(1, result.getVersion());
         verify(customerRepository).update(existing);
-        verify(customerRepository).existsByEmail("new@example.com");
+        verify(customerRepository).existsByEmailExcludingId("new@example.com", 1L);
     }
 
     @Test
@@ -262,6 +264,7 @@ class CustomerAppServiceImplTest {
         assertEquals("00004", ex.getCode());
         verify(customerRepository, never()).findById(any());
         verify(customerRepository, never()).existsByEmail(any());
+        verify(customerRepository, never()).existsByEmailExcludingId(any(), any());
         verify(customerRepository, never()).update(any());
     }
 
@@ -277,16 +280,37 @@ class CustomerAppServiceImplTest {
 
         assertEquals("z@example.com", result.getEmail());
         verify(customerRepository, never()).existsByEmail(any());
+        verify(customerRepository, never()).existsByEmailExcludingId(any(), any());
         verify(customerRepository).update(existing);
     }
 
-    @Test
-    void update_emailAlreadyUsed_rejectedWithoutWritingAndKeepsExistingFields() {
+    @ParameterizedTest
+    @ValueSource(strings = {"Z@example.com", "z@EXAMPLE.COM"})
+    void update_emailCaseChangeDoesNotTreatCurrentCustomerAsDuplicate(String email) {
         Customer existing = existingCustomer();
         when(customerRepository.findById(1L)).thenReturn(java.util.Optional.of(existing));
-        when(customerRepository.existsByEmail("taken@example.com")).thenReturn(true);
+        when(customerRepository.existsByEmailExcludingId(email, 1L)).thenReturn(false);
+        stubSuccessfulUpdate();
         UpdateCustomerCmd cmd = updateCommand();
-        cmd.setEmail("taken@example.com");
+        cmd.setEmail(email);
+
+        CustomerCO result = assertDoesNotThrow(() -> service.update(cmd));
+
+        assertEquals(email, result.getEmail());
+        assertEquals(1, result.getVersion());
+        verify(customerRepository).existsByEmailExcludingId(email, 1L);
+        verify(customerRepository, never()).existsByEmail(any());
+        verify(customerRepository).update(existing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"taken@example.com", "TAKEN@example.com"})
+    void update_emailAlreadyUsed_rejectedWithoutWritingAndKeepsExistingFields(String email) {
+        Customer existing = existingCustomer();
+        when(customerRepository.findById(1L)).thenReturn(java.util.Optional.of(existing));
+        when(customerRepository.existsByEmailExcludingId(email, 1L)).thenReturn(true);
+        UpdateCustomerCmd cmd = updateCommand();
+        cmd.setEmail(email);
         cmd.setPhone("13900000000");
 
         BizException ex = assertThrows(BizException.class, () -> service.update(cmd));
@@ -295,6 +319,8 @@ class CustomerAppServiceImplTest {
         assertEquals("张三", existing.getName());
         assertEquals("z@example.com", existing.getEmail());
         assertEquals("13800000000", existing.getPhone());
+        verify(customerRepository).existsByEmailExcludingId(email, 1L);
+        verify(customerRepository, never()).existsByEmail(any());
         verify(customerRepository, never()).update(any());
     }
 

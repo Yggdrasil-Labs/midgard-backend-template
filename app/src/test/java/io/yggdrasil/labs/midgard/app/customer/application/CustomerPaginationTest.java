@@ -147,5 +147,10 @@ class CustomerPaginationTest {
         public boolean existsByEmail(String email) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public boolean existsByEmailExcludingId(String email, Long excludedCustomerId) {
+            throw new UnsupportedOperationException();
+        }
     }
 }
