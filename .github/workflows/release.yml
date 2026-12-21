@@ -232,7 +232,7 @@ jobs:
           STATUS=$(bash control/.github/scripts/release.sh release-status --version "$RELEASE_VERSION")
           echo "make_latest=$(python3 -c 'import json,sys; print(str(json.load(sys.stdin)["make_latest"]).lower())' <<< "$STATUS")" >> "$GITHUB_OUTPUT"
       - name: Create or update version release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Release ${{ needs.prepare.outputs.version }}
