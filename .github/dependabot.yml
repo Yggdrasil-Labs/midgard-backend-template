@@ -59,7 +59,6 @@ updates:
       # 测试框架
       testing:
         patterns:
-          - "junit:*"
           - "org.junit.jupiter:*"
           - "org.mockito:*"
         update-types: ["minor", "patch"]
