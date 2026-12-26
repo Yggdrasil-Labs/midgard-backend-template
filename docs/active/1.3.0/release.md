@@ -207,7 +207,13 @@
 
 - 更新邮箱时按数据库比较规则排除当前客户，保留创建查重、旧版优先返回 `21002` 和唯一索引冲突兜底。MapStruct 显式忽略创建时的 id、status、version 和更新时由路径提供的 id。
 - JDK 17、Maven Wrapper 3.10.3 在临时源码副本离线执行 `-Pprecheck clean verify` 和 `-Pci clean verify`，各 329 项测试通过，无失败、错误或跳过。两处未映射警告均已消除。仓储用例检查 SQL 条件与绑定参数，实际 MySQL 比较与并发行为仍待环境验证。
-- [main 基线 5b61b61](https://github.com/Yggdrasil-Labs/midgard-backend-template/actions/runs/48796908717) 的 CI 通过（322 项，无跳过），CodeQL 通过。[版本 PR #55](https://github.com/Yggdrasil-Labs/midgard-backend-template/pull/55) 文件为 1.3.0，标题仍为 1.2.1，CI 待批准。两者均未包含本轮本地修改。
+- [main 基线 5b61b61](https://github.com/Yggdrasil-Labs/midgard-backend-template/actions/runs/48796908717) 的 CI 通过（322 项，无跳过），CodeQL 通过；随后已于 2026-12-13 合入 PR #111 至 [main d77c1fc](https://github.com/Yggdrasil-Labs/midgard-backend-template/actions/runs/49069975441)（CI 与 CodeQL 均通过）。[版本 PR #55](https://github.com/Yggdrasil-Labs/midgard-backend-template/pull/55) 文件已更新为 1.3.0，标题仍为 `chore(main): release 1.2.1`；因 `release-please.yml` 使用 `GITHUB_TOKEN`，PR CI 未自动触发。
+
+### 发版前本地修复（2026-12-26）
+
+- `.github/workflows/ci.yml` 中 `actions/setup-java@v6.3.0` 固定为对应 commit SHA `d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0`，与其余工作流供应链固定规范一致。
+- 同步本页远端 `main` 基线与 PR #55 状态记录。`Dockerfile` 暂维持 `maven:3.9-eclipse-temurin-17`（待有可用 Docker 环境后再评估与 Maven Wrapper `3.10.3` 对齐，避免无容器验证直接改基础镜像标签）。
+- 本地验证：`python3 scripts/check-docs.py --check-siblings`（0 错误）、`python3 scripts/export-db-schema.py --check`（一致）、`ci.yml` YAML 解析与 `git diff --check` 均通过。本轮未修改 Java 源码，未重跑 Maven 门禁；改动尚未提交或推送。
 
 ## 风险与遗留债务
 
