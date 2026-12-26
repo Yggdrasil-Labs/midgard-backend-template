@@ -19,13 +19,6 @@
         <!-- 开发阶段使用 SNAPSHOT 版本 -->
         <revision>1.2.1-SNAPSHOT</revision>
 
-        <java.version>17</java.version>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <maven.deploy.skip>true</maven.deploy.skip>
-
         <mimir-boot.version>2.4.0</mimir-boot.version>
         <pmd.failOnViolation>true</pmd.failOnViolation>
         <cpd.failOnViolation>true</cpd.failOnViolation>
@@ -48,21 +41,6 @@
             <scope>provided</scope>
         </dependency>
     </dependencies>
-
-    <repositories>
-        <!-- Maven 中央仓库 -->
-        <repository>
-            <id>central</id>
-            <name>Maven Central Repository</name>
-            <url>https://repo.maven.apache.org/maven2</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
 
     <dependencyManagement>
         <dependencies>
