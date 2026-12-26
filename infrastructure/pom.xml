@@ -18,12 +18,6 @@
             <artifactId>domain</artifactId>
         </dependency>
 
-        <!-- 工具集 -->
-        <dependency>
-            <groupId>cn.hutool</groupId>
-            <artifactId>hutool-all</artifactId>
-        </dependency>
-
         <!-- DO ↔ Entity 转换：使用 MapStruct -->
         <dependency>
             <groupId>org.mapstruct</groupId>
