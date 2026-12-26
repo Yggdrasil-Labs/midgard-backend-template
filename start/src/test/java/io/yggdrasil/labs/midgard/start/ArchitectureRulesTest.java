@@ -13,10 +13,12 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.lang.ArchRule;
 
 import io.yggdrasil.labs.midgard.adapter.archfixture.AdapterFixtures;
+import io.yggdrasil.labs.midgard.adapter.archfixture.web.BadControllerFixtures;
 import io.yggdrasil.labs.midgard.app.archfixture.AppFixtures;
 import io.yggdrasil.labs.midgard.client.archfixture.ClientFixtures;
 import io.yggdrasil.labs.midgard.domain.archfixture.DomainFixtures;
 import io.yggdrasil.labs.midgard.infrastructure.archfixture.InfrastructureFixtures;
+import io.yggdrasil.labs.midgard.infrastructure.archfixture.convertor.BadCustomerConvertor;
 import io.yggdrasil.labs.midgard.start.archfixture.StartFixtures;
 
 class ArchitectureRulesTest {
@@ -133,6 +135,43 @@ class ArchitectureRulesTest {
                                                 .contains("/test-classes/"));
         ArchitectureTest.recommendedRules.check(classes);
         ArchitectureTest.layerDependencies.check(classes);
+        ArchitectureTest.infraConvertorsShouldEndWithInfraConvertor.check(classes);
+        ArchitectureTest.noLocalControllerAdvice.check(classes);
+        ArchitectureTest.restControllersShouldReturnMimirR.check(classes);
+    }
+
+    @Test
+    void rejectsInfraConvertorWithoutSuffix() {
+        JavaClasses classes = new ClassFileImporter().importClasses(BadCustomerConvertor.class);
+        var result = ArchitectureTest.infraConvertorsShouldEndWithInfraConvertor.evaluate(classes);
+        assertThat(result.hasViolation()).isTrue();
+        assertThat(result.getFailureReport().toString())
+                .contains(BadCustomerConvertor.class.getName(), "InfraConvertor");
+    }
+
+    @Test
+    void rejectsLocalControllerAdvice() {
+        JavaClasses classes =
+                new ClassFileImporter().importClasses(BadControllerFixtures.LocalAdvice.class);
+        var result = ArchitectureTest.noLocalControllerAdvice.evaluate(classes);
+        assertThat(result.hasViolation()).isTrue();
+        assertThat(result.getFailureReport().toString())
+                .contains(
+                        BadControllerFixtures.LocalAdvice.class.getName(), "MimirExceptionHandler");
+    }
+
+    @Test
+    void rejectsRestControllerReturningNonMimirR() {
+        JavaClasses classes =
+                new ClassFileImporter()
+                        .importClasses(BadControllerFixtures.NonEnvelopeController.class);
+        var result = ArchitectureTest.restControllersShouldReturnMimirR.evaluate(classes);
+        assertThat(result.hasViolation()).isTrue();
+        assertThat(result.getFailureReport().toString())
+                .contains(
+                        BadControllerFixtures.NonEnvelopeController.class.getName(),
+                        "rawString",
+                        "Mimir R<T>");
     }
 
     private static JavaClasses legalFixtures() {
