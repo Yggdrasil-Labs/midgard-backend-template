@@ -64,8 +64,8 @@ python3 scripts/export-db-schema.py --check
 ### 测试范围
 
 - 项目测试仅包含单元测试、MockMvc standalone 测试与 ArchUnit 架构测试。
-- 架构入口为 Start 的 [ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)：Mimir 推荐组合检查业务分层、领域框架隔离和根包直接子包循环，原有五层规则继续保护 Start 访问边界。生产扫描排除测试类；[ArchitectureRulesTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) 按显式类列表导入各层 `archfixture` 测试夹具，验证合法依赖和违规诊断，不把夹具加入生产扫描或制品。
-- 轻量测试红线由 [TestConventionsArchTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/TestConventionsArchTest.java)（扫描各模块 `target/test-classes`，禁止 `@SpringBootTest` / `@WebMvcTest` / `@DataJpaTest` / `@MybatisTest`）与根 `pom.xml` 的 `maven-enforcer-plugin`（`-Pci` 下禁止 `org.testcontainers:*`、`com.h2database:*`）强制保障。
+- 架构入口为 Start 的 [ArchitectureTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)：Mimir 推荐组合检查业务分层、领域框架隔离和根包直接子包循环，原有五层规则继续保护 Start 访问边界，并校验 `InfraConvertor` 命名、禁止本地 `@RestControllerAdvice`/`@ControllerAdvice`、以及 REST Controller 映射端点统一返回 Mimir `R`。生产扫描排除测试类；[ArchitectureRulesTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) 按显式类列表导入各层 `archfixture` 测试夹具，验证合法依赖和违规诊断，不把夹具加入生产扫描或制品。
+- 轻量测试红线与淘汰依赖封堵由 [TestConventionsArchTest](../../start/src/test/java/io/yggdrasil/labs/midgard/start/TestConventionsArchTest.java)（扫描各模块 `target/test-classes`，禁止 `@SpringBootTest` / `@WebMvcTest` / `@DataJpaTest` / `@MybatisTest`）与根 `pom.xml` 的 `maven-enforcer-plugin`（`-Pci` 下传递禁止 `org.testcontainers:*`、`com.h2database:*`、`com.alibaba.cola:*`、`cn.hutool:*`、`com.alibaba:fastjson*`，并禁止直接声明 `com.alibaba.fastjson2:*`）强制保障。
 - 编译与依赖卫生：根 `pom.xml` 启用 `-Amapstruct.unmappedTargetPolicy=ERROR`，MapStruct 漏映射字段直接编译失败；`domain`/`app`/`adapter` 在 `verify` 阶段运行 `maven-dependency-plugin:analyze-only` 检查冗余 compile 依赖。
 - 仓库卫生：`python3 scripts/check-repo-hygiene.py` 校验 `.github/workflows/*.yml` 中外部 `uses:` 固定 40 位 SHA，以及 `.github/dependabot.yml` 中 `maven` 规则无已淘汰或失配坐标（CI 同构执行）。
 - 不新增启动 Spring 上下文、连接真实数据库或访问外部 I/O 的集成测试；不要把此类测试改名后并入 Surefire。

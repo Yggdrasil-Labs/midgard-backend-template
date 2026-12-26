@@ -101,10 +101,20 @@
                     <configuration>
                         <rules>
                             <bannedDependencies>
-                                <message>禁止引入日志桥接冲突依赖、Testcontainers 或嵌入式数据库（见 docs/engineering/development.md#测试范围）；请使用单元测试、MockMvc standalone 或 ArchUnit。</message>
+                                <message>禁止引入日志桥接冲突依赖、Testcontainers/嵌入式数据库，以及已淘汰的 COLA/Hutool/Fastjson 1 依赖（见 docs/engineering/development.md）；请使用 Java 17、Spring、Jackson 与 Mimir 原生能力。</message>
                                 <excludes combine.children="append">
                                     <exclude>org.testcontainers:*</exclude>
                                     <exclude>com.h2database:*</exclude>
+                                    <exclude>com.alibaba.cola:*</exclude>
+                                    <exclude>cn.hutool:*</exclude>
+                                    <exclude>com.alibaba:fastjson*</exclude>
+                                </excludes>
+                            </bannedDependencies>
+                            <bannedDependencies>
+                                <searchTransitive>false</searchTransitive>
+                                <message>禁止业务模块直接声明 com.alibaba.fastjson2 依赖（mimir-boot-starter-mybatis 的内部传递依赖除外）；业务 JSON 序列化请统一使用 Jackson。</message>
+                                <excludes>
+                                    <exclude>com.alibaba.fastjson2:*</exclude>
                                 </excludes>
                             </bannedDependencies>
                         </rules>

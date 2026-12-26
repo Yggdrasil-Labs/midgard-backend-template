@@ -23,7 +23,8 @@
 | 约束 | 强制手段 |
 | --- | --- |
 | 分层与领域框架隔离 | [ArchitectureTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)（`-Pci` / `test`） |
-| 轻量测试红线（无 Spring 上下文 / 容器 / 嵌入式 DB） | [TestConventionsArchTest](start/src/test/java/io/yggdrasil/labs/midgard/start/TestConventionsArchTest.java) + 根 `pom.xml` Enforcer `bannedDependencies` |
+| 转换器命名、禁本地 Advice 与 Controller 统一返回 `R` | [ArchitectureTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java) + [ArchitectureRulesTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) |
+| 轻量测试红线与淘汰依赖封堵（无 Spring 上下文 / Testcontainers / H2 / COLA / Hutool / Fastjson） | [TestConventionsArchTest](start/src/test/java/io/yggdrasil/labs/midgard/start/TestConventionsArchTest.java) + 根 `pom.xml` Enforcer `bannedDependencies` |
 | MapStruct 漏映射字段零容忍 | 根 `pom.xml` `maven-compiler-plugin` `-Amapstruct.unmappedTargetPolicy=ERROR` |
 | 逻辑模块无冗余 compile 依赖 | `domain` / `app` / `adapter` 绑定 `maven-dependency-plugin:analyze-only` |
 | 外部 Action SHA 固定与 Dependabot 清理 | [check-repo-hygiene.py](scripts/check-repo-hygiene.py)（CI 同构） |
