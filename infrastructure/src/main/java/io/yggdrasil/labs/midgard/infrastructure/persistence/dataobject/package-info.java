@@ -29,8 +29,8 @@
  * public class CustomerDO {
  *
  *     // 主键
- *     @TableId(type = IdType.INPUT)
- *     private String customerId;
+ *     @TableId(type = IdType.AUTO)
+ *     private Long id;
  *
  *     // 会员ID
  *     private String memberId;
@@ -80,7 +80,7 @@
  *
  * <ul>
  *   <li>DO 类命名：{Domain}DO（如 CustomerDO、OrderDO）
- *   <li>包名：infra.persistence.dataobject
+ *   <li>包名：infrastructure.persistence.dataobject
  *   <li>对应的 Entity：domain.{aggregate}.model.{Domain}（如 Customer）
  *   <li>对应的 Mapper：由 @AutoMybatis 自动生成（无需手动创建）
  * </ul>

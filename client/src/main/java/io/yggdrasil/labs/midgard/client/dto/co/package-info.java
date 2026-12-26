@@ -8,7 +8,7 @@
  * <ul>
  *   <li>定义读操作的返回数据结构
  *   <li>封装业务数据，用于返回给调用方
- *   <li>作为 Facade 读操作方法的返回值（Response&lt;CO&gt; 或 MultiResponse&lt;CO&gt;）
+ *   <li>作为 Facade 读操作方法的返回值（{@code R<CO>} 或 {@code R<PageResult<CO>>}）
  * </ul>
  *
  * <p><b>类命名规则：</b>
