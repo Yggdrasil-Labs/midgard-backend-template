@@ -14,7 +14,7 @@
  * <p><b>命名规范：</b>
  *
  * <ul>
- *   <li>接口命名：{Domain}Convertor
+ *   <li>接口命名：{Domain}InfraConvertor
  *   <li>示例：CustomerInfraConvertor、OrderInfraConvertor
  * </ul>
  *

@@ -16,7 +16,19 @@
 6. 实质性改变分层、依赖方向或架构原则时记录设计与取舍。文档组织和协作规则直接维护规范及指南，局部事实与链接修订直接验证，不为日常治理新建设计文档。已有明确授权的同一范围不重复询问。
 7. 新增文件、文档、脚本或生成产物前，遵守[文件归属与准入规则](docs/standards/documentation-governance.md)。一次性排查与验证产物放临时目录。
 8. 优先使用 `./mvnw`，先核对命令副作用，再按改动选择验证。结果须对应实际执行内容；跳过、未执行和环境阻塞不能记为通过。
-9. 测试仅使用单元测试、MockMvc standalone 与 ArchUnit；不新增 Spring 上下文、真实数据库或外部 I/O 集成测试。具体范围与验证方式见[开发指南](docs/engineering/development.md#测试范围)。
+9. 测试仅使用单元测试、MockMvc standalone 与 ArchUnit；不新增 Spring 上下文、真实数据库或外部 I/O 集成测试（已由 `TestConventionsArchTest` 禁止 Spring 测试切片注解、`maven-enforcer-plugin` 禁止 Testcontainers/H2 强制保障）。具体范围与验证方式见[开发指南](docs/engineering/development.md#测试范围)。
+
+## 关键门禁映射
+
+| 约束 | 强制手段 |
+| --- | --- |
+| 分层与领域框架隔离 | [ArchitectureTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java)（`-Pci` / `test`） |
+| 转换器命名、禁本地 Advice 与 Controller 统一返回 `R` | [ArchitectureTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureTest.java) + [ArchitectureRulesTest](start/src/test/java/io/yggdrasil/labs/midgard/start/ArchitectureRulesTest.java) |
+| 轻量测试红线与淘汰依赖封堵（无 Spring 上下文 / Testcontainers / H2 / COLA / Hutool / Fastjson） | [TestConventionsArchTest](start/src/test/java/io/yggdrasil/labs/midgard/start/TestConventionsArchTest.java) + 根 `pom.xml` Enforcer `bannedDependencies` |
+| MapStruct 漏映射字段零容忍 | 根 `pom.xml` `maven-compiler-plugin` `-Amapstruct.unmappedTargetPolicy=ERROR` |
+| 逻辑模块无冗余 compile 依赖 | `domain` / `app` / `adapter` 绑定 `maven-dependency-plugin:analyze-only` |
+| 外部 Action SHA 固定与 Dependabot 清理 | [check-repo-hygiene.py](scripts/check-repo-hygiene.py)（CI 同构） |
+| 文档链接、索引与数据库结构参考 | [check-docs.py](scripts/check-docs.py) + [export-db-schema.py](scripts/export-db-schema.py) |
 
 ## 导航
 

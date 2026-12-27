@@ -48,7 +48,7 @@
  *
  * <ul>
  *   <li><b>被依赖</b>：外部调用方或需要共享契约的集成模块依赖 Client 层
- *   <li><b>依赖</b>：只依赖 COLA 框架的基础类（Command、Query、DTO、Response）
+ *   <li><b>依赖</b>：仅依赖 jakarta.validation 等纯契约注解，不依赖 COLA 等旧框架
  *   <li><b>不依赖</b>：不依赖其他任何层（Start、Adapter、App、Domain、Infrastructure）
  * </ul>
  *

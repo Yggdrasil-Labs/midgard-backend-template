@@ -16,7 +16,7 @@
  *
  * <ul>
  *   <li><b>cmd</b>：命令对象（Command），用于写操作
- *   <li><b>query</b>：查询对象（Query），用于读操作
+ *   <li><b>qry</b>：查询对象（Query），用于读操作
  *   <li><b>co</b>：客户对象（Client Object），用于读操作的输出
  *   <li><b>enums</b>：枚举类型，包括错误码等
  * </ul>
@@ -27,7 +27,7 @@
  *   <li>DTO 应该是纯数据结构，不包含业务逻辑
  *   <li>使用 Lombok 简化代码（@Data、@EqualsAndHashCode）
  *   <li>使用 JSR 303 注解进行参数校验
- *   <li>继承 COLA 框架的基类（Command、Query、DTO）
+ *   <li>实现 java.io.Serializable 并声明 serialVersionUID，不依赖 COLA 等框架 DTO 基类
  * </ul>
  *
  * <p><b>注意事项：</b>

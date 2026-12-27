@@ -94,6 +94,17 @@ verified: 2026-12-01
 
 HTTP 400 来自 MVC 校验或绑定。App/Domain 直接调用的参数防线使用 `BizException` + `PARAM_INVALID`（`00004`），如经 HTTP Handler 暴露仍为 200；不能仅替换错误码便声称会返回 400。
 
+#### 共享校验边界矩阵
+
+两仓独立维护前端预校验与后端权威校验，变更时须同步更新以下边界矩阵及双端测试（[CustomerHttpContractTest.java](../../adapter/src/test/java/io/yggdrasil/labs/midgard/adapter/web/customer/CustomerHttpContractTest.java) 与同级前端 [validation.spec.ts](../../../asgard-frontend-template/src/pages/customer/__tests__/validation.spec.ts)）：
+
+| 字段 / 规则 | 合法边界样本 | 非法边界样本 |
+| --- | --- | --- |
+| `name` | 长度 `2..50` 非空白 | `""`、全空白、长度 `1`、`51` |
+| `email` | `one@example.com`、`user.name+tag%1@sub-1.example.co`、`a@b.com`、`50*'a'@45*'d'.com`（100 字符，local `<=64`、域名标签 `<=63`） | `a@b.c`、`a@b.123`、`a@b..com`、`user!@example.com`、`.a@example.com`、`a.@example.com`、`a..b@example.com`、`a@-b.com`、`a@b-.com`、`65*'a'@example.com`（local 超 64）、`50*'a'@46*'d'.com`（101 字符） |
+| `phone` | 缺省 / `null` / `""`（更新清空）/ 长度 `<=20` | 长度 `21` |
+| `version`（PUT 必填） | JSON 整数 `0..2147483646` | 缺省、`null`、负数、超上限、小数、字符串、布尔值 |
+
 ### 分页
 
 - 请求使用扁平查询参数：`GET /api/customers?pageIndex=1&pageSize=10&keyword=&status=`。Qry 自行声明 `pageIndex`、`pageSize`，经 `toPageRequest()` 转换为 Mimir `PageRequest`，复用其纠正与 offset 计算；不直接继承嵌套结构的 `PageQuery`。`error-contract-r` 阶段保留 `findAll + count`；`data-consistency` 改为 Repository.findPage，经 `PageConverters.toMybatisPage`、一次 `selectPage`、记录转领域与 `toPageResult` 返回结果，App 用 `PageResult.map` 转换视图并保留元数据。一次分页调用仍可能执行 count/records 两条 SQL，不再另查总数，也不承诺并发写入下二者的快照一致性。

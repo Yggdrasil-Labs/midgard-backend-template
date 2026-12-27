@@ -27,19 +27,19 @@
  * @Repository
  * public class CustomerRepositoryImpl implements CustomerRepository {
  *
- *     @Resource
- *     private CustomerMapper customerMapper;  // 由 @AutoMybatis 自动生成
+ *     private final CustomerMapper customerMapper;  // 由 @AutoMybatis 自动生成
  *
- *     @Resource
- *     private CustomerInfraConvertor customerInfraConvertor;
+ *     public CustomerRepositoryImpl(CustomerMapper customerMapper) {
+ *         this.customerMapper = customerMapper;
+ *     }
  *
  *     @Override
- *     public Customer findById(String customerId) {
- *         CustomerDO customerDO = customerMapper.selectById(customerId);
+ *     public Customer findById(Long id) {
+ *         CustomerDO customerDO = customerMapper.selectById(id);
  *         if (customerDO == null) {
  *             return null;
  *         }
- *         return customerInfraConvertor.toEntity(customerDO);
+ *         return CustomerInfraConvertor.INSTANCE.toEntity(customerDO);
  *     }
  *
  *     @Override
@@ -48,25 +48,25 @@
  *         wrapper.like(CustomerDO::getCustomerName, name);
  *         List<CustomerDO> customerDOList = customerMapper.selectList(wrapper);
  *         return customerDOList.stream()
- *                 .map(customerInfraConvertor::toEntity)
+ *                 .map(CustomerInfraConvertor.INSTANCE::toEntity)
  *                 .collect(Collectors.toList());
  *     }
  *
  *     @Override
  *     public void save(Customer customer) {
- *         CustomerDO customerDO = customerInfraConvertor.toDO(customer);
+ *         CustomerDO customerDO = CustomerInfraConvertor.INSTANCE.toDataObject(customer);
  *         customerMapper.insert(customerDO);
  *     }
  *
  *     @Override
  *     public void update(Customer customer) {
- *         CustomerDO customerDO = customerInfraConvertor.toDO(customer);
+ *         CustomerDO customerDO = CustomerInfraConvertor.INSTANCE.toDataObject(customer);
  *         customerMapper.updateById(customerDO);
  *     }
  *
  *     @Override
- *     public void delete(String customerId) {
- *         customerMapper.deleteById(customerId);
+ *     public void delete(Long id) {
+ *         customerMapper.deleteById(id);
  *     }
  *
  *     @Override
@@ -82,7 +82,7 @@
  *
  * <ul>
  *   <li>实现类命名：{Domain}RepositoryImpl（如 CustomerRepositoryImpl）
- *   <li>包名：infra.persistence.impl
+ *   <li>包名：infrastructure.persistence.impl
  *   <li>对应的接口：domain.{aggregate}.repo.{Domain}Repository
  *   <li>使用 @Repository 注解标注为 Spring Bean
  * </ul>

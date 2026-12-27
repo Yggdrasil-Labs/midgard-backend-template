@@ -46,21 +46,21 @@
  * @Repository
  * public class CustomerRepositoryImpl implements CustomerRepository {
  *
- *     @Resource
- *     private CustomerMapper customerMapper;  // 由 @AutoMybatis 生成
+ *     private final CustomerMapper customerMapper;  // 由 @AutoMybatis 生成
  *
- *     @Resource
- *     private CustomerInfraConvertor customerInfraConvertor;    // DO ↔ Entity 转换
+ *     public CustomerRepositoryImpl(CustomerMapper customerMapper) {
+ *         this.customerMapper = customerMapper;
+ *     }
  *
  *     @Override
- *     public Customer findById(String customerId) {
- *         CustomerDO customerDO = customerMapper.selectById(customerId);
- *         return customerInfraConvertor.toEntity(customerDO);
+ *     public Customer findById(Long id) {
+ *         CustomerDO customerDO = customerMapper.selectById(id);
+ *         return CustomerInfraConvertor.INSTANCE.toEntity(customerDO);
  *     }
  *
  *     @Override
  *     public void save(Customer customer) {
- *         CustomerDO customerDO = customerInfraConvertor.toDO(customer);
+ *         CustomerDO customerDO = CustomerInfraConvertor.INSTANCE.toDataObject(customer);
  *         customerMapper.insert(customerDO);
  *     }
  * }
@@ -72,8 +72,11 @@
  * @Component
  * public class PaymentGatewayImpl implements PaymentGateway {
  *
- *     @Resource
- *     private RestTemplate restTemplate;
+ *     private final RestTemplate restTemplate;
+ *
+ *     public PaymentGatewayImpl(RestTemplate restTemplate) {
+ *         this.restTemplate = restTemplate;
+ *     }
  *
  *     @Override
  *     public PaymentResult pay(PaymentRequest request) {

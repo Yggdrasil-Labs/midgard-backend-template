@@ -27,7 +27,7 @@
  *   <li>示例：createCustomer(CreateCustomerCmd)、updateOrder(UpdateOrderCmd)
  *   <li>读操作：{verb}{Domain}，参数为 {Verb}{Domain}Qry
  *   <li>示例：listCustomerByName(ListCustomerQry)、getOrderById(GetOrderQry)
- *   <li>返回类型：写操作返回 Response，读操作返回 Response&lt;CO&gt; 或 MultiResponse&lt;CO&gt;
+ *   <li>返回类型：写操作返回 {@code R<T>} 或 {@code R<Void>}，读操作返回 {@code R<CO>} 或 {@code R<PageResult<CO>>}
  * </ul>
  *
  * <p><b>使用场景：</b>

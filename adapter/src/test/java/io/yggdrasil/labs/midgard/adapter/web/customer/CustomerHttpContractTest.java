@@ -532,6 +532,106 @@ class CustomerHttpContractTest {
         assertThat(fixture.service.calls).isZero();
     }
 
+    // 共享邮箱校验边界样本：与 docs/design-docs/arch-api-contract.md#校验错误
+    // 及前端 asgard-frontend-template/src/pages/customer/__tests__/validation.spec.ts 保持同步。
+    @ParameterizedTest
+    @ValueSource(strings = {"one@example.com", "user.name+tag%1@sub-1.example.co", "a@b.com"})
+    void createAndUpdate_acceptSharedValidEmailSamples(String email) throws Exception {
+        fixture.mvc
+                .perform(
+                        post("/api/customers")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fixture.body("张三", email, null)))
+                .andExpect(status().isOk());
+
+        fixture.mvc
+                .perform(
+                        put("/api/customers/42")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fixture.updateBody("张三", email, null)))
+                .andExpect(status().isOk());
+
+        assertThat(fixture.service.created.getEmail()).isEqualTo(email);
+        assertThat(fixture.service.updated.getEmail()).isEqualTo(email);
+        assertThat(fixture.service.calls).isEqualTo(2);
+    }
+
+    @Test
+    void createAndUpdate_acceptShared100CharEmailSample() throws Exception {
+        String email = "a".repeat(50) + "@" + "d".repeat(45) + ".com";
+        fixture.mvc
+                .perform(
+                        post("/api/customers")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fixture.body("张三", email, null)))
+                .andExpect(status().isOk());
+
+        assertThat(fixture.service.created.getEmail()).isEqualTo(email);
+        assertThat(fixture.service.calls).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "a@b.c",
+                "a@b.123",
+                "a@b..com",
+                "user!@example.com",
+                ".a@example.com",
+                "a.@example.com",
+                "a..b@example.com",
+                "a@-b.com",
+                "a@b-.com"
+            })
+    void create_rejectsSharedInvalidEmailSamples(String email) throws Exception {
+        JsonNode json =
+                fixture.json(
+                        fixture.mvc
+                                .perform(
+                                        post("/api/customers")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(fixture.body("张三", email, null)))
+                                .andExpect(status().isBadRequest())
+                                .andReturn());
+
+        CustomerContractFixture.assertEnvelope(json, "00004", false);
+        assertThat(fixture.service.calls).isZero();
+    }
+
+    @Test
+    void create_rejectsSharedLocalPartOver64EmailSample() throws Exception {
+        String email = "a".repeat(65) + "@example.com";
+        JsonNode json =
+                fixture.json(
+                        fixture.mvc
+                                .perform(
+                                        post("/api/customers")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(fixture.body("张三", email, null)))
+                                .andExpect(status().isBadRequest())
+                                .andReturn());
+
+        CustomerContractFixture.assertEnvelope(json, "00004", false);
+        assertThat(fixture.service.calls).isZero();
+    }
+
+    @Test
+    void create_rejectsShared101CharEmailSample() throws Exception {
+        String email = "a".repeat(50) + "@" + "d".repeat(46) + ".com";
+        JsonNode json =
+                fixture.json(
+                        fixture.mvc
+                                .perform(
+                                        post("/api/customers")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(fixture.body("张三", email, null)))
+                                .andExpect(status().isBadRequest())
+                                .andReturn());
+
+        CustomerContractFixture.validationError(json, "FIELD", "email", "Size");
+        assertThat(fixture.service.calls).isZero();
+    }
+
     @ParameterizedTest
     @MethodSource("businessErrors")
     void businessException_mapsToHttp200AndSafeDomainEnvelope(

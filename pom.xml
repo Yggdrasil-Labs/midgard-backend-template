@@ -19,19 +19,10 @@
         <!-- 开发阶段使用 SNAPSHOT 版本 -->
         <revision>1.2.1-SNAPSHOT</revision>
 
-        <java.version>17</java.version>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
-        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <maven.deploy.skip>true</maven.deploy.skip>
-
         <mimir-boot.version>2.4.0</mimir-boot.version>
         <pmd.failOnViolation>true</pmd.failOnViolation>
         <cpd.failOnViolation>true</cpd.failOnViolation>
         <pmd.skipPmdError>false</pmd.skipPmdError>
-        <mapstruct.version>1.6.3</mapstruct.version>
-        <lombok.mapstruct.binding.version>0.2.0</lombok.mapstruct.binding.version>
     </properties>
 
     <modules>
@@ -50,21 +41,6 @@
             <scope>provided</scope>
         </dependency>
     </dependencies>
-
-    <repositories>
-        <!-- Maven 中央仓库 -->
-        <repository>
-            <id>central</id>
-            <name>Maven Central Repository</name>
-            <url>https://repo.maven.apache.org/maven2</url>
-            <releases>
-                <enabled>true</enabled>
-            </releases>
-            <snapshots>
-                <enabled>false</enabled>
-            </snapshots>
-        </repository>
-    </repositories>
 
     <dependencyManagement>
         <dependencies>
@@ -104,13 +80,6 @@
                 <scope>import</scope>
             </dependency>
 
-            <!-- Spring Boot 3.3.x 与 springdoc 2.6.x 兼容。 -->
-            <dependency>
-                <groupId>org.springdoc</groupId>
-                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-                <version>2.6.0</version>
-            </dependency>
-
             <!--Validation API-->
             <dependency>
                 <groupId>jakarta.validation</groupId>
@@ -119,30 +88,68 @@
             </dependency>
             <!--Validation API End -->
 
-            <dependency>
-                <groupId>org.mapstruct</groupId>
-                <artifactId>mapstruct</artifactId>
-                <version>${mapstruct.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>org.mapstruct</groupId>
-                <artifactId>mapstruct-processor</artifactId>
-                <version>${mapstruct.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>org.projectlombok</groupId>
-                <artifactId>lombok-mapstruct-binding</artifactId>
-                <version>${lombok.mapstruct.binding.version}</version>
-            </dependency>
-
 
         </dependencies>
     </dependencyManagement>
 
     <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-enforcer-plugin</artifactId>
+                    <configuration>
+                        <rules>
+                            <bannedDependencies>
+                                <message>禁止引入日志桥接冲突依赖、Testcontainers/嵌入式数据库，以及已淘汰的 COLA/Hutool/Fastjson 1 依赖（见 docs/engineering/development.md）；请使用 Java 17、Spring、Jackson 与 Mimir 原生能力。</message>
+                                <excludes combine.children="append">
+                                    <exclude>org.testcontainers:*</exclude>
+                                    <exclude>com.h2database:*</exclude>
+                                    <exclude>com.alibaba.cola:*</exclude>
+                                    <exclude>cn.hutool:*</exclude>
+                                    <exclude>com.alibaba:fastjson*</exclude>
+                                </excludes>
+                            </bannedDependencies>
+                            <bannedDependencies>
+                                <searchTransitive>false</searchTransitive>
+                                <message>禁止业务模块直接声明 com.alibaba.fastjson2 依赖（mimir-boot-starter-mybatis 的内部传递依赖除外）；业务 JSON 序列化请统一使用 Jackson。</message>
+                                <excludes>
+                                    <exclude>com.alibaba.fastjson2:*</exclude>
+                                </excludes>
+                            </bannedDependencies>
+                        </rules>
+                    </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <configuration>
+                        <failOnWarning>true</failOnWarning>
+                        <ignoreNonCompile>true</ignoreNonCompile>
+                        <ignoreAllNonTestScoped>true</ignoreAllNonTestScoped>
+                        <ignoredUsedUndeclaredDependencies>
+                            <ignoredUsedUndeclaredDependency>*:*</ignoredUsedUndeclaredDependency>
+                        </ignoredUsedUndeclaredDependencies>
+                        <ignoredUnusedDeclaredDependencies>
+                            <!-- Spring Boot Starter / OpenAPI 装配依赖不直接参与编译期类引用 -->
+                            <ignoredUnusedDeclaredDependency>org.springframework.boot:spring-boot-starter-validation</ignoredUnusedDeclaredDependency>
+                            <ignoredUnusedDeclaredDependency>org.springdoc:springdoc-openapi-starter-webmvc-ui</ignoredUnusedDeclaredDependency>
+                        </ignoredUnusedDeclaredDependencies>
+                    </configuration>
+                </plugin>
+            </plugins>
+        </pluginManagement>
         <plugins>
+            <!-- MapStruct 漏映射字段直接编译失败，避免静默告警 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <compilerArgs>
+                        <arg>-Amapstruct.unmappedTargetPolicy=ERROR</arg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
             <!-- 本项目只维护单元与架构测试，取消 Parent 的集成测试生命周期绑定。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

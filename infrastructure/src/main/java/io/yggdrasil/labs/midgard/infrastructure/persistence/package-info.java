@@ -38,8 +38,8 @@
  * @AutoMybatis  // 自动生成 CustomerMapper 和 CustomerService
  * public class CustomerDO {
  *
- *     @TableId(type = IdType.INPUT)
- *     private String customerId;
+ *     @TableId(type = IdType.AUTO)
+ *     private Long id;
  *
  *     private String customerName;
  *
@@ -52,14 +52,14 @@
  * <p><b>Convertor 定义示例：</b>
  *
  * <pre>{@code
- * @Mapper(componentModel = "spring")
+ * @Mapper
  * public interface CustomerInfraConvertor {
  *
  *     CustomerInfraConvertor INSTANCE = Mappers.getMapper(CustomerInfraConvertor.class);
  *
  *     Customer toEntity(CustomerDO customerDO);
  *
- *     CustomerDO toDO(Customer customer);
+ *     CustomerDO toDataObject(Customer customer);
  * }
  * }</pre>
  *
@@ -69,21 +69,21 @@
  * @Repository
  * public class CustomerRepositoryImpl implements CustomerRepository {
  *
- *     @Resource
- *     private CustomerMapper customerMapper;  // 由 @AutoMybatis 生成
+ *     private final CustomerMapper customerMapper;  // 由 @AutoMybatis 生成
  *
- *     @Resource
- *     private CustomerInfraConvertor customerInfraConvertor;
+ *     public CustomerRepositoryImpl(CustomerMapper customerMapper) {
+ *         this.customerMapper = customerMapper;
+ *     }
  *
  *     @Override
- *     public Customer findById(String customerId) {
- *         CustomerDO customerDO = customerMapper.selectById(customerId);
- *         return customerInfraConvertor.toEntity(customerDO);
+ *     public Customer findById(Long id) {
+ *         CustomerDO customerDO = customerMapper.selectById(id);
+ *         return CustomerInfraConvertor.INSTANCE.toEntity(customerDO);
  *     }
  *
  *     @Override
  *     public void save(Customer customer) {
- *         CustomerDO customerDO = customerInfraConvertor.toDO(customer);
+ *         CustomerDO customerDO = CustomerInfraConvertor.INSTANCE.toDataObject(customer);
  *         customerMapper.insert(customerDO);
  *     }
  * }
@@ -93,7 +93,7 @@
  *
  * <ul>
  *   <li>DO 类命名：{Domain}DO（如 CustomerDO）
- *   <li>Convertor 接口命名：{Domain}Convertor（如 CustomerInfraConvertor）
+ *   <li>Convertor 接口命名：{Domain}InfraConvertor（如 CustomerInfraConvertor）
  *   <li>Repository 实现类命名：{Domain}RepositoryImpl（如 CustomerRepositoryImpl）
  *   <li>DO 只关注数据库表结构，不包含业务逻辑
  *   <li>Entity 只关注领域模型，不包含数据库细节
